@@ -2,7 +2,7 @@
 kind: skill
 aliases: coding interview, technical interview, leetcode
 needs: dsa-core-techniques
-status: reviewed 2026-11-19 by independent agent, every Show rerun
+status: reviewed 2026-11-28 by independent agent, every Show rerun
 sources: techinterviewhandbook.org: coding-interview-rubrics (dimensions, signals, bands), -cheatsheet (the
   conversation; 2-3 questions; approach "up to 5-10" minutes), -study-plan (priorities, Grind 75, mocks from
   60%), algorithms/ linked-list, stack, heap, interval, tree (corner cases), behavioral-interview (STAR(R), 3-5
@@ -10,12 +10,16 @@ sources: techinterviewhandbook.org: coding-interview-rubrics (dimensions, signal
   compiler, approach scored); interviewing.io guides/hiring-process ("how" and "what"
   companies; five interviews "doubles your chances"), blog
   does-communication-matter-...-100k-interviews (Code, Solve over Communicate); crackingthecodinginterview.com
-  contents (BUD, best conceivable runtime); every bug shown run in Python 3.13 in /tmp
-unverified: step order, counts and times are judgement; "I, not we" is common coaching, unsourced
+  contents (BUD, best conceivable runtime); support.codesignal.com General Coding Assessment (70 minutes, 4
+  questions, any order, submit before leaving a task; AI not allowed); hackerrank-knowledge-base (sample tests
+  visible, hidden not, score by tests passed); amazon.jobs university sde-oa (an OA first; public resources
+  allowed, browser logged); every bug shown run in Python 3.13 in /tmp
+unverified: step order, counts and times are judgement; "I, not we" is common coaching, unsourced; how often
+  an online assessment opens hiring is judgement (Amazon's page only)
 
 ## Promise
 Take an unseen problem from a vague statement to tested code in 45 minutes, aloud, with the structures
-interviews use.
+interviews use, and score well alone in a timed online assessment.
 
 ## The one idea
 You are scored on what the interviewer saw and wrote down. Picture: a driving test marks the mirror checks, not
@@ -26,6 +30,9 @@ only arriving. Where it breaks: arriving still matters most; code and problem so
   the code. Look up per company: languages, running code, AI rules, problem count.
 - Notes are written per dimension; unsaid reasoning is unseen. "How" companies weigh the thinking, "what"
   companies a fast optimum (interviewing.io).
+- Internship and new-graduate hiring often opens with an online assessment (Amazon's university hiring does):
+  timed, alone, in the platform's editor, scored by hidden tests (step 13). Rules on outside help differ
+  (CodeSignal's GCA: no AI; Amazon: public pages allowed, browsing logged): look them up per company.
 
 ## Teaching order
 1. The rubric (communication, problem solving, technical competency, testing); one whole round on Two Sum,
@@ -48,15 +55,17 @@ only arriving. Where it breaks: arriving still matters most; code and problem so
    k smallest (K Closest Points to Origin; `heapq` is a min-heap: push negated keys); Merge K Sorted Lists; two heaps, Find
    Median from Data Stream.
 9. Hash maps in a class design, each operation costed: LRU Cache (map to nodes of a doubly linked list; ask
-   before `OrderedDict`), Time Based Key-Value Store (binary search on time, dsa-core-techniques 6).
+   before `OrderedDict`), Time Based Key-Value Store (binary search on time, dsa-core-techniques 6); a trie of
+   child maps with an end mark: Implement Trie (Prefix Tree).
 10. Intervals: sort by start, overlap test (`a.start <= b.end and b.start <= a.end`; ask if touching counts),
    merge; Merge Intervals, Insert Interval.
 11. Binary trees, often the first recursion: null base case, trust the calls on both children, combine; call
    depth is the height; pre-, in-, post- and level order (step 7's queue); Maximum Depth of Binary Tree,
    Validate Binary Search Tree, Kth Smallest Element in a BST, Lowest Common Ancestor of a Binary Tree.
-12. Tries for prefix search: children and an end mark; Implement Trie (Prefix Tree).
-13. Reading what is tested: limits and words ("sorted", "top k", "all combinations", "next greater") to a
+12. Reading what is tested: limits and words ("sorted", "top k", "all combinations", "next greater") to a
    pattern, named aloud, on unseen Grind 75 problems, topics hidden.
+13. The online assessment (CodeSignal, HackerRank): timed and alone, sample tests shown, hidden ones scored per
+   case; limits read first, a correct brute force submitted early, own tests for empty and largest inputs.
 14. Behavioural answers and mocks: three to five project stories in STAR(R); timed mocks with a person or a
    recording; a miss log.
 
@@ -66,6 +75,7 @@ only arriving. Where it breaks: arriving still matters most; code and problem so
 - [4] Real code, readable names, each part explained as written?
 - [5] Traced a typical and an edge case by hand, found your own bugs, gave the code's real time and space?
 - Never long silent; said when stuck; took hints?
+- [13] Alone and timed: limits read, a correct answer submitted early, then own tests for empty, duplicates, largest?
 - [14] Each story: a real situation, your actions ("I", not "we"), a result, a lesson?
 
 ## Step notes
@@ -139,8 +149,11 @@ Need: Why not keep the usage order of an LRU cache in a list?
 Show: 10^5 random gets and puts on 20,000 keys, capacity 10^4: usage order in a list with `remove`, 2 to 3 s;
 `OrderedDict`, a few hundredths of a second.
 Explain: The map finds a key in O(1); only a doubly linked list moves it to the front and drops the oldest in
-O(1) too.
-Try: build: LRU Cache with their own linked list, every operation costed aloud; explain: what `OrderedDict` hides.
+O(1) too. A trie is the same idea for prefixes: no end mark, `search("app")` after "apple" is true; with an end
+mark `"$"`, false, while `startsWith("app")` stays true: a path proves a prefix; only the mark proves a word
+ended there.
+Try: build: LRU Cache with their own linked list, every operation costed aloud; build: Implement Trie with
+`search` and `startsWith`, then predict `search("")` with and without the mark.
 ### 10
 Need: Do touching intervals overlap?
 Show: [[1,4],[4,5]] (LeetCode's second example, expected [[1,5]]): with `<=` merged to [[1,5]]; with `<`
@@ -156,17 +169,22 @@ sorted); call depth is the height, so a skewed tree is a list.
 Try: fix: the children-only check to pass bounds down, false on that tree; predict: recursive Maximum Depth on
 a 2,000-node chain (`RecursionError`), then run.
 ### 12
-Need: After inserting "apple", why does my trie say "app" is a word?
-Show: no end mark: `search("app")` true; with an end mark `"$"`: false, while `startsWith("app")` stays true.
-Explain: A path proves a prefix; only the mark proves a word ended there.
-Try: build: Implement Trie with `search` and `startsWith`; predict: `search("")` in both versions.
-### 13
 Need: How do I know which technique a new problem wants?
 Show: limits to cost, as measured here: Python did 10^7 loop additions in 0.3 to 1 s (quiet or loaded
 machine), so n ≤ 10^5 at O(n²) is about 5·10^9 steps, minutes: the limit rules it out before any idea.
 Explain: The limits and words ("sorted", "top k", "next greater") point to a pattern; naming it aloud invites
 the interviewer to agree.
 Try: decide: the pattern for five unseen Grind 75 problems, topics hidden, in 2 minutes each; apply: one solved.
+### 13
+Need: The first round is an online test with nobody to ask; how is that different from what I practised?
+Show: pairs summing to k, staged alone: a script runs 2 shown and 8 hidden tests (empty, duplicates, n to
+10^5, 2 s each) against a slow sure answer. Nested loops: samples green, 7/10, the largest over time. A set
+of seen values: 3 pairs, not 6, for [1,1,1,1], k = 2, failing each test with repeats (8/10 here: two had them). A counter: 10/10. HackerRank scores by "the
+number of test cases passed"; CodeSignal: "submit your work before leaving a task".
+Explain: Alone, limits and samples are the only answers, and each hidden case scores: a correct slow answer
+submitted first banks credit; your own edge and largest tests earn the rest.
+Try: build: a ten-test harness for one problem, run on their timed solution; apply: four problems in 70
+minutes in a plain editor, rules read, brute force submitted first (done when score and minutes are logged).
 ### 14
 Need: I solve mediums at home in 25 minutes; why does a clock and someone watching wreck it?
 Show: two recorded 45-minute mocks a week apart, an unseen problem each, set by someone else; a second person
@@ -179,7 +197,7 @@ made "I".
 
 ## Believable numbers
 - [1] Meta: 45 minutes: 5 introductions, 35 coding, 5 questions. TIH: approach talk "a few minutes to up to 5-10".
-- [1,13] Python 3.13 here (November 2026): 10^7 loop additions 0.3 to 1 s; nested loops on 10^4 items 2 s.
+- [1,12] Python 3.13 here (November 2026): 10^7 loop additions 0.3 to 1 s; nested loops on 10^4 items 2 s.
 
 ## Go deep, leave for later
 - Deep steps: 3, 5, 14 (the brute force aloud, the trace, and the room itself make the difference).
@@ -201,7 +219,8 @@ made "I".
 - [6] "Empty and one-item tests cover the edge cases" (a reversal that loses the list passes both).
 - [14] "Solving problems alone prepares me for the room" (the room adds a clock, a listener and an unseen
   problem; TIH and interviewing.io both prescribe mocks).
-- [13] "Memorising solutions is preparation" (a changed condition breaks a recalled answer; name the pattern).
+- [13] "Green sample tests mean it is solved" (hidden tests score each case; here both samples passed at 7/10).
+- [12] "Memorising solutions is preparation" (a changed condition breaks a recalled answer; name the pattern).
 - [9] "An LRU cache is a hash map" (the map finds a key in O(1); the list in use order moves it and drops the
   oldest in O(1)).
 - [11] "A BST has each node between its two children" (all the left subtree is smaller: pass bounds down).
@@ -212,6 +231,7 @@ made "I".
 - [7] Valid Parentheses accepting "(": the stack not checked empty at the end.
 - [10] Touching intervals not merged: `<` where the rule needs `<=`.
 - [8] K closest points kept in a min-heap of size k: it pops the closest and keeps the farthest.
+- [13] Green samples, 7/10 scored: hidden large inputs over the time limit (O(n²) at n = 10^5).
 
 ## Practice and project
 Mocks from about 60% through the plan (TIH), about five before real interviews (interviewing.io). Project:
@@ -226,5 +246,5 @@ three recorded 45-minute mocks scored by a second person against "Judged by"; fi
 ## Words to own
 [1] rubric; [2] clarifying question; [3] best conceivable runtime; [4] helper; [5] dry run, edge case;
 [6] dummy head, fast and slow pointers; [7] next greater element; [8] min-heap, max-heap, top k; [9] doubly
-linked list; [10] overlap; [11] traversal, level order, BST invariant; [12] trie; [13] pattern; [14] STAR, mock
-interview, miss log
+linked list, trie; [10] overlap; [11] traversal, level order, BST invariant; [12] pattern; [13] online
+assessment, hidden test, (partial credit); [14] STAR, mock interview, miss log

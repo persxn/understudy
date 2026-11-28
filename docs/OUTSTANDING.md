@@ -32,7 +32,7 @@ behave as written.
 | Which agent calls can go? | None of the two (writer, reviewer). Do not add a verifier agent. | The independent review found real faults the writer missed (**measured**: 3 to 8 slips a chapter, one false statement). A third agent would add about one review's cost per chapter for little gain |
 | Is the reviewer too dear? | Keep it; measure its fixed overhead on a learner's machine | It cost 98,270 to 139,237 tokens here (**measured**), most of it the build environment's start-up load, which may not apply to a learner |
 | Whole-book checks | Scripts for structure; one read per part of a book over a script-made digest, not a read per chapter | **Estimate:** 10,000 to 20,000 tokens a chapter, averaged |
-| What to remove | The older review commands `--suspects` and `--prose` and the `spines/` format (no skill uses them); the fixed `19 tokens a word` in `us_plan.py cost` should be re-derived from a learner's real run | Less to maintain; honest estimates |
+| What to remove | (Done 28 November: the older review commands `--suspects` and `--prose` are removed; the `spines/` format is gone.) The fixed `19 tokens a word` in `us_plan.py cost` should be re-derived from a learner's real run | Less to maintain; honest estimates |
 | With no subscription | Already: reading, search, practice, records, resume note. Add: smarter revision, flashcards, project tests | All script work |
 
 ## 3. Plan, in order
@@ -126,3 +126,35 @@ Still open, most useful first:
 4. A card for running a Linux server (load, memory, log rotation, firewall, reverse proxy, handover) and a step on online assessments in the interview card.
 5. Test the LLM-feature route on a machine that can call a model; test one chapter deep inside a book; a person's read.
 6. Small: a `|` in a section title is read as a field separator by the plan check; the deep-step "give it room" note fires when the 16-chapter cap forces sharing; `goal` prints 42 KB for the year-long contest goal.
+
+## 20 November, 03:00: engineering habits, core part done; the rest open
+
+Done: the shelf of games, labs and visuals with a suggestion beside the chapter; the word lists with returning terms; the always-on habits.
+
+Open, most useful first:
+1. The other eight habits are still written rules only (`rules/engineer-standard.md`): checked lists of classic papers, outage reports and large-system case studies (the shelf reserves kinds for them); boring details; build-from-scratch and reverse-engineering projects; cloud credits; hand-drawn diagrams as a ladder; the multi-tool delivery pipeline.
+2. Card steps for the seventeen terms no step teaches (north-south and east-west traffic, packet encapsulation, asymmetric routing, coupling, separation of concerns, write amplification, indexing overhead, contention, starvation, privilege escalation, defense in depth, immutable infrastructure, concurrency against parallelism, process against thread), then their word-list lines.
+3. A with-and-without blind test of the returning words on two subjects.
+4. Small: a word to say precisely with no idea id in the plan; the system-design goal's order against the cards' `needs:` (34 notes); the resume note's "nothing is written" when parts exist; shelf entries for Docker and GitHub once a usable page can be opened.
+
+## 28 November: Phase 1 and the quality rules done; next
+
+1. A real overnight run: three chapters with review; send `private/autopilot.log`. On Linux install `bubblewrap` and `socat` first.
+2. After that run (a judge on chapters 2 and 3 of that run, real cost from `private/cost.jsonl`, the real routing test, a person reading a chapter).
+3. The other eight habits and words for any book, as outcomes; then the planned repairs.
+4. For the compiler book itself: chapters 7 to 10 were never reviewed; a `--review-only` run with the new reviewer rule is the cheapest improvement. Its chapter 7 would gain from a rewrite under the new rules.
+5. Small: the reading page's search pop-up covers the graph's pan buttons in phone landscape while open; `truncate` inside `python -c` is refused even when harmless.
+
+## 28 November, 15:50: everything that can be built here is built; what is left needs the owner or a learner
+
+Done today: the other engineering habits as outcomes, a card for running a Linux server, an online-assessment step, the last script repairs, and a review of chapters 7 to 10 of the compiler book (chapter 7 written again).
+
+Left, most useful first:
+1. **The real unattended run:** `python3 scripts/us_autopilot.py BOOK --chapters 3` on the owner's machine; on Linux install `bubblewrap` and `socat` first. Send `private/autopilot.log`. Nothing here could reach the service, so this loop has only ever met stand-ins.
+2. **The routing test with the real assistant:** `python3 tests/evals/route.py` (18 messages; it prints which skill each reached).
+3. **Run the compiler book's chapters 8, 9 and 10 on a machine with flex:** `python3 scripts/us_check.py compiler-design 8`, then 9, then 10.
+4. **A person reads one chapter** with `docs/READER-NOTES.md`.
+5. **Real cost:** after three written chapters `us_plan.py cost` uses the measured rate from `private/cost.jsonl` and not the fixed 19 tokens a word.
+6. **Owner's decisions not yet confirmed:** Opus writes; unattended runs require the sandbox; readings, outage reports and drawings stay behind the engineer goal. Offered, not asked for: flashcards on the phone reading page (they exist in the terminal: `us_practice.py BOOK --cards`).
+7. Deferred on purpose: splitting the five scripts over 1,400 lines (`us_draw.py` 2,379, `us_path.py` 2,098, `us_run.py` 2,079, `us_check.py` 1,818, `us_plan.py` 1,455). They work and are tested; a split adds risk and no feature.
+8. Small: the reading page's search pop-up covers the graph's pan buttons in phone landscape while open; `truncate` inside `python -c` is refused even when harmless; habit tasks were tested in one chapter of one subject; a variable the shell already had (such as `PATH`) changed in one session of a chapter is not carried to the next.

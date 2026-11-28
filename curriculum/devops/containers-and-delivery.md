@@ -1,7 +1,7 @@
 # DevOps: containers and delivery
 for: a developer who must now deploy and run their service
 leads to: backend engineer who deploys, platform engineer, SRE
-status: reviewed 2026-11-19 by independent agent, goals run
+status: reviewed 2026-11-28 by independent agent, every Show rerun
 sources: the cards (Needs first, Goals); training.linuxfoundation.org CKAD, CKA (rows 6,
   10); developer.hashicorp.com Terraform Associate (row 9)
 unverified: hours, levels, goals and planned rows are judgement
@@ -20,6 +20,7 @@ unverified: hours, levels, goals and planned rows are judgement
 | 10 | kubernetes-internals (planned) | 1, 6 | upgrade and repair a cluster | control plane | 30 | 3 Build |
 | 11 | helm-and-gitops (planned) | 2, 6 | release a cluster's services from Git | charts, sync, drift | 20 | 3 Build |
 | 12 | configuration-management-with-ansible (planned) | 1 | configure servers from reviewed files | playbooks, idempotence | 15 | 2 Explain |
+| 13 | linux-server-administration | 1 | own, repair and restore a server | load, memory, limits, logs, firewall, proxy, backups | 25 | 3 Build |
 
 ## Goals
 ### Ship my service in a container with a pipeline (about 90 h)
@@ -36,22 +37,22 @@ Deep: kubernetes-core 2, 5, 9, 13; docker 3; networking-basics 10.
 Order: docker 1-2; kubernetes-core 1-3; linux-command-line 1-4, 6; docker 3-6; networking-basics 1, 3-5; kubernetes-core 4-5; docker 7-8; networking-basics 7-8; linux-command-line 5, 7; kubernetes-core 6-8; git 1-7; github-actions-ci-cd 1-5, 7-8; docker 9-12; kubernetes-core 9-10; linux-command-line 8; github-actions-ci-cd 9-11, 13; networking-basics 9-10; linux-command-line 12; kubernetes-core 12-13; git 10.
 Halfway: "I delete my pods and say which loop brings them back, and why a Service has no endpoints."
 
-### Run services on a cluster and keep them up (about 170 h)
-Steps: linux-command-line 1-8, 12; git 1-7, 10; networking-basics 1, 3-5, 7-10; docker; github-actions-ci-cd 1-5, 7-11, 13; kubernetes-core; reliability-and-observability 1-5, 8-9, 11-12; system-design-foundations 1, 3, 7; sql-and-relational 7.
+### Run services on a cluster and keep them up (about 175 h)
+Steps: linux-command-line 1-8, 10-12; linux-server-administration 2-3; git 1-7, 10; networking-basics 1, 3-5, 7-10; docker; github-actions-ci-cd 1-5, 7-11, 13; kubernetes-core; reliability-and-observability 1-5, 8-9, 11-12; system-design-foundations 1, 3, 7; sql-and-relational 7.
 Open with: their service, imaged by a five-line Dockerfile, as a Deployment of two on a local cluster (docker 2, kubernetes-core 2, in miniature); requests counted as a pod is deleted: what did users see?
 Deep: kubernetes-core 2, 9, 13; reliability-and-observability 2, 5; system-design-foundations 3.
-Order: docker 1-2; kubernetes-core 1-3; linux-command-line 1-4, 6; docker 3-6; networking-basics 1, 3-5; kubernetes-core 4-5; system-design-foundations 1, 3, 7; reliability-and-observability 1-3; docker 7-8; networking-basics 7-8; linux-command-line 5, 7; kubernetes-core 6-9; reliability-and-observability 8; git 1-7; github-actions-ci-cd 1-5, 7-8; docker 9-12; kubernetes-core 10; reliability-and-observability 9; linux-command-line 8; github-actions-ci-cd 9-11, 13; sql-and-relational 7; kubernetes-core 11; networking-basics 9-10; linux-command-line 12; reliability-and-observability 4-5; kubernetes-core 12-13; reliability-and-observability 11-12; git 10.
+Order: docker 1-2; kubernetes-core 1-3; linux-command-line 1-4, 6; docker 3-6; networking-basics 1, 3-5; kubernetes-core 4-5; system-design-foundations 1, 3, 7; reliability-and-observability 1-3; docker 7-8; networking-basics 7-8; linux-command-line 5, 7, 10-11; linux-server-administration 2-3; kubernetes-core 6-9; reliability-and-observability 8; git 1-7; github-actions-ci-cd 1-5, 7-8; docker 9-12; kubernetes-core 10; reliability-and-observability 9; linux-command-line 8; github-actions-ci-cd 9-11, 13; sql-and-relational 7; kubernetes-core 11; networking-basics 9-10; linux-command-line 12; reliability-and-observability 4-5; kubernetes-core 12-13; reliability-and-observability 11-12; git 10.
 Halfway: "My service has an SLO from my own numbers; I can say what a deleted pod cost it."
 
-### Move from developer to platform engineer (about 205 h)
-Steps: linux-command-line; git; networking-basics; docker; github-actions-ci-cd; kubernetes-core; reliability-and-observability; system-design-foundations 1, 3-4, 7; caching-and-queues 6, 9; sql-and-relational 7.
+### Move from developer to platform engineer (about 230 h)
+Steps: linux-command-line; linux-server-administration; git; networking-basics; docker; github-actions-ci-cd; kubernetes-core; reliability-and-observability; system-design-foundations 1, 3-4, 7; caching-and-queues 6, 9; sql-and-relational 7.
 Open with: a Linux machine of their own (a local VM or a server reached by `ssh`), their service run from the shell, stopped by `kill` and by `kill -9`: only one lets it clean up (linux-command-line 1, 6).
-Deep: linux-command-line 6, 8; docker 4; github-actions-ci-cd 9; kubernetes-core 2, 9.
-Order: linux-command-line 1-6, 10, 7-8; docker 1-6; networking-basics 1-5; linux-command-line 9, 11-13, then from no card what an owner of servers meets: a slow server (load, memory, the OOM killer), log rotation, the firewall, a reverse proxy, taking over an undocumented server (survey, then a runbook); docker 7-12; git 1-7; github-actions-ci-cd 1-8; kubernetes-core 1-5; networking-basics 6-10; kubernetes-core 6-10; github-actions-ci-cd 9-14; git 8-14; system-design-foundations 1, 3-4, 7; kubernetes-core 11-13; sql-and-relational 7; caching-and-queues 6, 9; reliability-and-observability 1-12; rows 8 to 11 once written.
+Deep: linux-command-line 6, 8; linux-server-administration 3, 10; kubernetes-core 2, 9.
+Order: linux-command-line 1-6, 10, 7-8; docker 1-6; networking-basics 1-5; linux-command-line 9, 11-13; linux-server-administration 1-7, 9-12; docker 7-12; git 1-7; github-actions-ci-cd 1-8; kubernetes-core 1-5; networking-basics 6-10; linux-server-administration 8; kubernetes-core 6-10; github-actions-ci-cd 9-14; git 8-14; system-design-foundations 1, 3-4, 7; kubernetes-core 11-13; sql-and-relational 7; caching-and-queues 6, 9; reliability-and-observability 1-12; rows 8 to 11 once written.
 Halfway: "From a bare server: my service in a container, tested on each pull request, on a cluster."
 
 ## Why this order
-A container is a process with its own network: Linux and networking steps come where a container needs them. Git before the pipeline (it runs on pull requests). Reliability judges a running service. Helm and GitOps release to a cluster; Ansible needs only shell and SSH.
+A container is a process with its own network: Linux and networking steps come where a container needs them. Git before the pipeline (it runs on pull requests). Server administration follows the shell steps it builds on; its proxy step waits for networking-basics 9. Reliability judges a running service. Helm and GitOps release to a cluster; Ansible needs only shell and SSH.
 
 ## Checkpoint projects
 - After 5: each pull request tested, an image per commit. After 6: pipeline-deployed, surviving a killed pod and a bad release. After 7: SLOs, burn-rate alerts, a rehearsed rollback.

@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 scripts/*)",
+      "Bash(git -C book *)",
+      "Bash(git -C book/*)",
+      "Read(/**)",
+      "Edit(/book/**)",
+      "Edit(/private/**)",
+      "WebSearch",
+      "WebFetch",
+      "Agent(us-writer)",
+      "Agent(us-reviewer)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true
+  }
+}

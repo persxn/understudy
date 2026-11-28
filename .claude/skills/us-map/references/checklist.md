@@ -4,6 +4,7 @@ Run through this once, after `us_plan.py check` passes and before the learner se
 
 **Coverage**
 - Every core idea from the sources in `syllabus.md` has a `teaches:` line somewhere, or is in a book this plan `needs:`.
+- The goal is an exam, a certificate or an interview at a named place: its real syllabus or a recent paper was opened (`facts.md`), and every topic on it is in the plan or under "left out on purpose" with the reason. What examiners ask every year is never left out.
 - The ideas the promise needs silently are there (configuration, reading errors, undo, testing, deployment, ethics: whichever apply).
 - What was cut is listed as left out on purpose at the bottom of `private/route.md` (never in `PLAN.md`: the check rejects lines it does not know), so the learner can ask for it.
 

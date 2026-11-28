@@ -60,7 +60,10 @@ C and C++ are walked with gdb, Python with sys.settrace (scripts/us_trace.py).
 `try` runs a section's programs before the section is written, as a run of the chapter would:
 every program and session already in the chapter runs first, silently and in order (and programs
 named in after= that were tried before). It keeps each tried one (tried/ID.md in the chapter's run
-folder, for us_section.py to fill in) and prints what each printed, under "== id=NAME (mode)".
+folder, for us_section.py to fill in) and prints what each printed, under "== id=NAME (mode)". A fence
+sent with no marker is run once and not kept, in the language its own tag names (whatever the book's
+`run:`), under "== input:LINE (tag)". A program or session with a problem still shows all it printed,
+every command of a session with its output.
 
 Every run and every try starts from a clean working folder: files the programs made are removed
 first (sources and builds stay), so a result never depends on how often it was tried. The run
@@ -158,6 +161,47 @@ HIDDEN_MODULES = set(getattr(sys, "stdlib_module_names", ())) | {"numpy", "panda
 DANGER = [r"\bpkill\b(?!.*\s-u\b)", r"\bkillall\b", r"\brm\s+(-\S*\s+)*-[a-zA-Z]*[rR]", r"\brm\s+.*--recursive",
           r"\bsudo\b", r"\bkill\s+(-\w+\s+)?-1\b", r"\bshutdown\b", r"\breboot\b", r"\bmkfs", r"\bdd\b.*\bof=/dev",
           r">\s*/dev/sd", r"\bchmod\s+-R\b", r":\(\)\s*\{", r"\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b"]
+
+# Six more, matched outside what echo and printf only print (a second fence; the sandbox is the first).
+DANGER_MORE = [r"\bfind\b.*\s-delete\b", r"\bgit\s+(-C\s+\S+\s+)?clean\b.*\s(-[a-zA-Z]*f[a-zA-Z]*|--force)\b",
+               r"\brm\s+(\S+\s+)*-[a-zA-Z]*f[a-zA-Z]*\s+(\S+\s+)*\S*[*?]", r"\bgit\s+(-C\s+\S+\s+)?reset\b.*\s--hard\b",
+               r"\bpython[0-9.]*\s+(-\S+\s+)*-c\b.*\b(rmtree|rmdir|removedirs)\b"]
+PRINTS = re.compile(r"(^|[;&|(]\s*)(echo|printf)\b([^;&|]*)")
+# truncate: the shell command always; inside python -c only os.truncate or .truncate() on a file opened to write.
+PYTHON_C = re.compile(r"""\bpython[0-9.]*\s+(?:-\S+\s+)*-c\s*('[^']*'|"(?:[^"\\]|\\.)*")""")
+PY_TRUNCATE = re.compile(r"\bos\.f?truncate\s*\(")
+PY_WRITE_OPEN = re.compile(r"""\bopen\s*\((?:[^()]*?,\s*)?(?:mode\s*=\s*)?['"][rbt]*[wax+][rwabxt+]*['"]""")
+
+
+def truncates(line):
+    """True for a truncate that cuts a file: the shell command, or os.truncate / .truncate() of a file
+    opened for writing in a python -c string; the word printed or in a string is not."""
+    line = unprinted(line)
+    for m in PYTHON_C.finditer(line):
+        code = m.group(1)[1:-1]
+        if PY_TRUNCATE.search(code) or (re.search(r"\.truncate\s*\(", code) and PY_WRITE_OPEN.search(code)):
+            return True
+    return bool(re.search(r"\btruncate\b", PYTHON_C.sub("python3 -c ''", line)))
+
+
+def unprinted(line):
+    """The line with the quoted text that echo and printf only print taken out (a $( or ` still counts)."""
+    def strip(m):
+        args = re.sub(r"'[^']*'", "''", m.group(3))
+        args = re.sub(r'"([^"$`]|\\.)*"', '""', args)
+        return m.group(1) + m.group(2) + args
+    return PRINTS.sub(strip, line)
+
+
+def dangerous(line):
+    """True for a command line refused unless its marker carries danger="why"."""
+    return any(re.search(p, line) for p in DANGER) or any(re.search(p, unprinted(line)) for p in DANGER_MORE) \
+        or truncates(line)
+
+
+def unattended():
+    return os.environ.get("UNDERSTUDY_UNATTENDED", "") not in ("", "0")
+
 
 HEREDOC = re.compile(r"(?<!<)<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1")
 MARKER = re.compile(r"^\s*<!--\s*code:(.*?)-->\s*$")
@@ -323,9 +367,9 @@ def read_block(lines, i, block, errors, answers=True):
         while t < len(lines) and not strip_end(lines[t]).strip():
             t += 1
         tm = FENCE_OPEN.match(strip_end(lines[t])) if t < len(lines) else None
-        if tm and tm.group(3).lower() == "text":
+        if tm and tm.group(3).lower() in ("text", ""):   # an empty fence with no language is its output too
             end = find_fence_close(lines, t + 1, tm.group(2)[0], len(tm.group(2)))
-            if end >= 0:
+            if end >= 0 and (tm.group(3) or not any(strip_end(x).strip() for x in lines[t + 1:end])):
                 block.out_end = end + 1
     return close + 1
 
@@ -793,7 +837,7 @@ class Chapter:
         self.notes = {}                  # block id -> why it was not run
         self.written = False
         self.counts = {"ran": 0, "compiled": 0, "warns": 0, "errors": 0, "fragments": 0, "skipped": 0,
-                       "not run": 0, "traced": 0, "unrun": 0}
+                       "not run": 0, "traced": 0, "unrun": 0, "held": 0}
         self.missing = set()
         self.state = None                # what the sessions make outside HOME (PLAN.md `state:`), see us_state.py
         self.masks = []                  # text that changes on every run: ignored when outputs are compared
@@ -801,11 +845,13 @@ class Chapter:
         self.fixed = {}                  # 0-based line -> marker line rewritten (unrun dropped)
         self.files = {}                  # file name -> first code line of the block that saved it
         self.new_out = {}                # block id -> list of lines for its owned region
+        self.seen = {}                   # block id -> all it printed in a run with a problem (try shows it)
         self.work = working_folder(path)
         self.tool = os.path.dirname(self.work)   # the cache, tried/, snapshots and the tool's own builds
         self.pw = None
         self.cache = {}
         self.cwd = self.work             # where the next session starts
+        self.shell_vars = ""             # `declare -p` of the variables earlier sessions of the chapter set
         self.hiding = set()
         m = re.match(r"(\d+)-", self.name)
         self.number = int(m.group(1)) if m else 0
@@ -984,6 +1030,7 @@ class Chapter:
         if self.state:                   # and nothing in Docker that the book's runs made before
             self.state.clear()
         self.cwd = self.work
+        self.shell_vars = ""
 
     def save_end(self, key):
         """Keep HOME as this chapter leaves it, for the next chapter to start from (unless kept already)."""
@@ -1029,6 +1076,8 @@ class Chapter:
         """Run a block once for the files it makes; its output and problems are not used."""
         self.done.add(block.id)
         if block.id in self.hiding:
+            return
+        if "danger" in block.attrs and unattended():
             return
         before = len(self.items)
         if block.lang != CONSOLE:
@@ -1173,6 +1222,10 @@ class Chapter:
         return hashlib.sha256(json.dumps(data).encode()).hexdigest(), ""
 
     def do_block(self, block, deps):
+        if "danger" in block.attrs and unattended():
+            return self.hold(block)
+        if "danger" in block.attrs:
+            self.unhold(block)
         key, missing = self.cache_key(block, deps)
         for cmd in self.commands(block) if self.state and block.lang == CONSOLE else []:
             tip = self.state.note(cmd)
@@ -1263,6 +1316,7 @@ class Chapter:
                     msgs = tidy(self.text(block, r.out))
             return self.limit_lines(block, msgs)
         if not ok:
+            self.seen[block.id] = tidy(msgs)
             line, msg = self.first_diag(block, msgs)
             hint = "mode=warns needs a program that builds" if mode == "warns" else \
                 "fix the program, or set mode=error if the error is the lesson"
@@ -1308,12 +1362,14 @@ class Chapter:
             r = run(argv, self.place(block), self.pw, stdin=stdin, timeout=timeout,
                     tty="out" if block.attrs.get("stderr") == "hide" else "both")
             if not self.ran_well(block, r, timeout, given):
+                self.seen[block.id] = tidy(self.text(block, r.out + r.err))
                 return False
             text = self.text(block, r.out)
             if block.mode == "crash":
                 text = tidy(text) + CRASH.get(-r.code, "Killed by " + signal.Signals(-r.code).name) + "\n"
             outputs.append(text)
         if len(outputs) == 2 and self.masked(outputs[0]) != self.masked(outputs[1]):
+            self.seen[block.id] = tidy(outputs[0])
             self.problem(block.marker, block, "output changes between runs: say 'on this machine' in the text "
                          "or print a comparison instead", "if the text already does, add varies to the marker")
             return False
@@ -1354,7 +1410,7 @@ class Chapter:
             return False
         if r.timed_out or r.code in (-signal.SIGXCPU, -signal.SIGKILL):
             hint = ("an endless loop? if it reads input, give it stdin=\"...\"; it got none" if not given else
-                    f"an endless loop? or set timeout= above {timeout:g}")
+                    "an endless loop?") + "; if it really needs longer, add timeout=SECONDS to its marker"
             self.problem(block.marker, block, f"timed out after {timeout:g}s", hint)
             return False
         if block.mode == "crash":
@@ -1416,12 +1472,52 @@ class Chapter:
         lines = block.code.splitlines()
         return ["\n".join(lines[a:b + 1])[2:] for a, b in command_spans(lines)]
 
+    # -- blocks marked danger= in an unattended run (UNDERSTUDY_UNATTENDED=1, set by us_autopilot.py)
+
+    def held_key(self, block):
+        book = book_of(self.path)
+        slug = os.path.basename(book) if book else os.path.basename(os.path.dirname(os.path.abspath(self.path)))
+        section = str(self.number) if self.number else "0"
+        for line in reversed(self.lines[:block.marker]):
+            m = re.match(r"##\s+(\d+\.\d+)\b", line)
+            if m:
+                section = m.group(1)
+                break
+        return slug, section
+
+    def hold(self, block):
+        """Leave a danger= block unrun and list it in <private>/held.md (once)."""
+        self.counts["held"] += 1
+        self.notes[block.id] = "held: marked danger=, not run in an unattended run"
+        self.tips.append((block.marker, f"id={block.id}  held: marked danger=, so an unattended run leaves it "
+                                        f"unrun; run this chapter in a normal session", block.id))
+        slug, section = self.held_key(block)
+        line = f"- {slug} §{section} id={block.id}: {' '.join(block.attrs.get('danger', '').split()) or 'no reason given'}"
+        path = os.path.join(bf.private_dir(), "held.md")
+        old = bf.read_text(path) if os.path.exists(path) else "# Held: blocks an unattended run did not run\n\n"
+        rows = [r for r in old.splitlines() if not self.held_row(r, slug, block.id)]
+        bf.write_text(path, "\n".join(rows).rstrip("\n") + "\n" + line + "\n")
+
+    def held_row(self, row, slug, bid):
+        return bool(re.match(rf"- {re.escape(slug)} §{self.number}(\.\d+)? id={re.escape(bid)}:", row))
+
+    def unhold(self, block):
+        """A normal run runs the block, so its held line goes."""
+        path = os.path.join(bf.private_dir(), "held.md")
+        if not os.path.exists(path):
+            return
+        slug = self.held_key(block)[0]
+        old = bf.read_text(path).splitlines()
+        rows = [r for r in old if not self.held_row(r, slug, block.id)]
+        if len(rows) != len(old):
+            bf.write_text(path, "\n".join(rows) + "\n")
+
     def safe(self, block, texts):
         if "danger" in block.attrs:
             return True
         for text in texts:
             for k, line in enumerate(text.splitlines()):
-                why = "is dangerous" if any(re.search(p, line) for p in DANGER) else \
+                why = "is dangerous" if dangerous(line) else \
                     self.state.danger(line) if self.state else ""
                 if why:
                     where = block.open + 2 + k if len(texts) == 1 and block.lang != CONSOLE else block.marker
@@ -1462,17 +1558,25 @@ class Chapter:
 
     def session(self, block, cmds, sep="\x1eUS-RUN-END"):
         """Run a console block's commands in one shell on an 80-column terminal, each followed by a line
-        with sep and its exit code; it starts where the session before it ended, and notes where it ends."""
+        with sep and its exit code; it starts where the session before it ended, with the shell variables the
+        chapter's earlier sessions set (as the reader's own terminal keeps them), and notes where it ends."""
         start = self.cwd if os.path.isdir(self.cwd) else self.work
-        script = f"exec 2>&1\ntrap : INT\ncd {shlex.quote(start)}\n" + "".join(   # Ctrl-C ends a command, not all
-            f"{c}\nprintf '\\n{sep} %s\\n' \"$?\"\n" for c in cmds) + "printf '\\x1eUS-RUN-CWD %s' \"$PWD\"\n"
+        script = (f"exec 2>&1\ntrap : INT\n__us_v0=\" $(compgen -v | tr '\\n' ' ') \"\n"
+                  f"{{ {self.shell_vars}\n:; }} 2>/dev/null\ncd {shlex.quote(start)}\n") + "".join(
+            f"{c}\nprintf '\\n{sep} %s\\n' \"$?\"\n" for c in cmds) + "printf '\\x1eUS-RUN-CWD %s' \"$PWD\"\n" + (
+            "printf '\\x1eUS-RUN-VARS\\n'; for __us_n in $(compgen -v); do case \"$__us_v0\" in *\" $__us_n \"*) ;; "
+            "*) case $__us_n in BASH*|_*|COLUMNS|LINES|OLDPWD) ;; *) declare -p \"$__us_n\" 2>/dev/null;; esac;; esac; "
+            "done\n")                    # Ctrl-C ends a command, not all
         wait = block.attrs.get("wait")
         r = run(["bash", "-c", script], self.work, self.pw, stdin=unescape(block.attrs.get("stdin", "")).encode(),
                 timeout=self.limit(block), tty="both", typed="stdin" in block.attrs,
                 wait=float(wait) if wait else None, restart=sep.encode())
         out, _, cwd = r.out.partition(b"\x1eUS-RUN-CWD ")
         if cwd:
+            cwd, _, names = cwd.partition(b"\x1eUS-RUN-VARS")
             r.out, self.cwd = out, cwd.decode("utf-8", errors="replace")
+            if names:
+                self.shell_vars = names.decode("utf-8", errors="replace").replace("\r\n", "\n").strip()
         return r
 
     def screen(self, text):
@@ -1503,8 +1607,13 @@ class Chapter:
         text = self.screen(r.out.decode("utf-8", errors="replace"))
         parts = re.split(r"\n?\n" + re.escape(sep) + r" (\d+)\n", "\n" + text)
         outs, codes = parts[0:-1:2], [int(x) for x in parts[1::2]]
+        ran = outs + ([parts[-1]] if len(codes) < len(cmds) else [])   # a command that timed out: what it printed
+        whole = tidy(as_interactive("".join(
+            "$ " + cmd + "\n" + out + ("\n" if out and not out.endswith("\n") else "")
+            for cmd, out in zip(cmds, [x[1:] if k == 0 else x for k, x in enumerate(ran)]))))
         if r.timed_out or len(codes) < len(cmds):
             done = len(codes)
+            self.seen[block.id] = whole
             self.problem(block.marker, block, f"timed out after {timeout:g}s in '{cmds[min(done, len(cmds) - 1)]}'",
                          "a command waiting for input? give stdin=, or set timeout=")
             return False
@@ -1516,6 +1625,7 @@ class Chapter:
                 self.notes[block.id] = tidy(as_interactive("\n".join(["$ " + cmd] + said[:15] + (
                     [f"… {len(said) - 15} more lines"] if len(said) > 15 else []))))
                 clash = self.state.clash(outs[k]) if self.state else ""
+                self.seen[block.id] = whole
                 self.problem(block.open + 2 + self.command_line(block, cmd), block,
                              clash or f"'{cmd}' exited with code {code}, expected {expect}",
                              "" if clash else "fix the command, or set exit= on the marker for the last command")
@@ -1729,6 +1839,8 @@ def summary(ch):
         parts.append(f"not run {c['not run']}")
     if c["traced"]:
         parts.append(f"traced {c['traced']}")
+    if c["held"]:
+        parts.append(f"held {c['held']}")
     if c["unrun"]:
         parts.append(f"unrun {c['unrun']}")
     parts.append(f"skipped {c['skipped']} unchanged")
@@ -1763,6 +1875,39 @@ def try_chapter(book, n):
     return bf.chapter_path(book, n) or bf.new_chapter_path(book, n, plan.chapter(n).title)
 
 
+def unmarked(lines, taken):
+    """Lines with a marker put above each fence of a language this script runs that has none (a block sent
+    as it is, to be run once and not kept), the map from those lines to the lines sent, and the new ids."""
+    out, origin, new = [], [], []
+    i, depth, last = 0, 0, ""
+    while i < len(lines):
+        line = strip_end(lines[i])
+        fm = FENCE_OPEN.match(line)
+        if not fm:
+            depth += line.count("<details") - line.count("</details>")   # a hidden answer is not a program
+            out.append(lines[i])
+            origin.append(i + 1)
+            last = line if line.strip() else last
+            i += 1
+            continue
+        close = find_fence_close(lines, i + 1, fm.group(2)[0], len(fm.group(2)))
+        close = len(lines) - 1 if close < 0 else close
+        tag = fm.group(3).lower()
+        lang = CONSOLE if tag == CONSOLE else ALIASES.get(tag, tag)
+        if (lang in LANGS or lang == CONSOLE) and depth <= 0 and not MARKER.match(last):
+            k = len(new) + 1
+            while f"try-{k}" in taken:
+                k += 1
+            taken.add(f"try-{k}")
+            new.append(f"try-{k}")
+            out.append(f"<!-- code: id=try-{k} varies -->\n")
+            origin.append(i + 1)
+        out += lines[i:close + 1]
+        origin += list(range(i + 1, close + 2))
+        last, i = strip_end(lines[close]), close + 1
+    return out, origin, new
+
+
 def try_main(argv):
     ap = argparse.ArgumentParser(prog="us_run.py try", description="Run a section's programs before writing it; "
                                  "programs they name in after= run first, silently.")
@@ -1779,18 +1924,22 @@ def try_main(argv):
         text = sys.stdin.read()
     label = os.path.basename(opts.file) if opts.file else "input"
     sub = [x if x.endswith("\n") else x + "\n" for x in text.splitlines(keepends=True)]
-    blocks, errors = parse_chapter(sub, answers=False)
-    errors += [(b.marker, b.id, "id= may use only letters, digits, '.', '_' and '-'") for b in blocks
-               if b.id and not re.fullmatch(r"[A-Za-z0-9._-]+", b.id)]
-    if not blocks and not errors and not parse_traces(sub)[0]:
-        errors.append((1, "", "no program: send each as a <!-- code: id=NAME --> line with its fence below"))
-    ids = {b.id for b in blocks}
-    # The chapter as it is, then these programs: file= blocks before them are saved, as in a real run.
-    # A chapter block with a tried id gives way to the tried one.
     head = []
     if os.path.isfile(chapter):
         with open(chapter, encoding="utf-8") as f:
             head = [x if x.endswith("\n") else x + "\n" for x in f.read().splitlines(keepends=True)]
+    taken = {b.id for b in parse_chapter(head, answers=False)[0] + parse_chapter(sub, answers=False)[0]}
+    sub, origin, once = unmarked(sub, taken)      # a fence with no marker: run once, not kept
+    blocks, errors = parse_chapter(sub, answers=False)
+    errors += [(b.marker, b.id, "id= may use only letters, digits, '.', '_' and '-'") for b in blocks
+               if b.id and not re.fullmatch(r"[A-Za-z0-9._-]+", b.id)]
+    if not blocks and not errors and not parse_traces(sub)[0]:
+        errors.append((1, "", "no program: send a fenced block (```python, ```c, ```console ...); a "
+                       "<!-- code: id=NAME --> line above it keeps it for us_section.py"))
+    ids = {b.id for b in blocks}
+    # The chapter as it is, then these programs: file= blocks before them are saved, as in a real run.
+    # A chapter block with a tried id gives way to the tried one.
+    if head:
         for b in parse_chapter(head, answers=False)[0]:
             if b.id in ids:
                 head[b.marker - 1] = "\n"
@@ -1815,15 +1964,19 @@ def try_main(argv):
         folder = tried_folder(chapter)
         os.makedirs(folder, exist_ok=True)
         for b in blocks:
+            if b.id in once:
+                continue
             with open(os.path.join(folder, b.id + ".md"), "w", encoding="utf-8") as f:
                 f.write(strip_end(sub[b.marker - 1]).strip() + "\n" + "".join(sub[b.open:b.close + 1]))
     ch.go()
 
     def where(line):
-        return f"{label}:{line - offset}" if line > offset else f"{ch.name}:{line}"
+        if line <= offset:
+            return f"{ch.name}:{line}"
+        return f"{label}:{origin[min(line - offset, len(origin)) - 1] if origin else line - offset}"
     shown = set()
     for b in blocks if not errors else []:
-        print(f"== id={b.id} ({b.mode})")
+        print(f"== {where(b.marker + offset)} ({b.tag})" if b.id in once else f"== id={b.id} ({b.mode})")
         for k, (line, msg, bid) in enumerate(ch.items):
             if bid == b.id:
                 print(f"{where(line)}  {msg}")
@@ -1831,9 +1984,12 @@ def try_main(argv):
         for line, text, bid in ch.tips:
             if bid == b.id:
                 print(f"{where(line)}  {text}")
-        if b.id in ch.notes:
-            print(ch.notes[b.id])
-        rows = (ch.outs.get(b.id) or "").splitlines()
+        if b.id in ch.seen:               # a run with a problem: all it printed, every command of a session
+            rows = ch.seen[b.id].splitlines()
+        else:
+            if b.id in ch.notes:
+                print(ch.notes[b.id])
+            rows = (ch.outs.get(b.id) or "").splitlines()
         for row in rows[:TRY_LINES]:
             print(row)
         if len(rows) > TRY_LINES:
@@ -1885,7 +2041,9 @@ def main(argv=None):
                                         f"{shown(opts.chapter)})")
                 continue
             ch.problem(block.marker, block, "pasted output differs from a fresh run",
-                       f"run python3 scripts/us_run.py {shown(opts.chapter)} to paste the real output")
+                       f"run python3 scripts/us_run.py {shown(opts.chapter)} to paste the real output; if it changes "
+                       f"on every run, as dates or process numbers do, add varies to its marker: "
+                       f"<!-- code: id={block.id or 'NAME'} varies -->")
     elif not ch.errors:
         ch.write()
     for line, text, _ in ch.tips:

@@ -220,7 +220,7 @@ def missing_or_empty_curriculum():
 @test
 def format_examples_pass():
     out = passes(fresh())
-    check(out == ["check ok: 6 cards, 1 maps, 1 roles, 1 indexes"], out)
+    check(out == ["check ok: 6 cards, 1 maps, 1 roles, 1 indexes, 0 shelf entries, 0 words"], out)
 
 
 @test
@@ -741,7 +741,7 @@ def check_notes_do_not_fail_and_come_before_the_last_line():
                     "or ask whether it is a step",
                     "note: curriculum/cards/linux-shell.md:21: step 5 names nothing concrete (no `code`, number or name): "
                     "name the real thing that carries it"], notes)
-    check(out[-1] == "check ok: 6 cards, 1 maps, 1 roles, 1 indexes" and out[:-1] == notes, out)
+    check(out[-1] == "check ok: 6 cards, 1 maps, 1 roles, 1 indexes, 0 shelf entries, 0 words" and out[:-1] == notes, out)
     edit(cardpath(cur, "linux-shell"), "kind: tool", "kind: gadget")
     code, out = run(cur, "check")
     check(code == 1 and out[-1] == "check failed" and out[0].startswith("ERROR ") and out[1].startswith("note: "), out)
@@ -751,7 +751,7 @@ def check_notes_a_word_owned_by_two_cards():
     cur = fresh()
     write(cardpath(cur, "linux-shell"), card("linux-shell", words="[1] Load  Shedding, pipe; [2-6] glob"))
     write(cardpath(cur, "container-internals"), card("container-internals", words="[1] load shedding ; [2-6] cgroup"))
-    ok = ["check ok: 6 cards, 1 maps, 1 roles, 1 indexes"]
+    ok = ["check ok: 6 cards, 1 maps, 1 roles, 1 indexes, 0 shelf entries, 0 words"]
     check(passes(cur) == ok, "two cards no plan can join were noted")
     write(cardpath(cur, "linux-shell"), card("linux-shell", needs="docker | container-internals",
                                              words="[1] Load  Shedding, pipe; [2-6] glob"))

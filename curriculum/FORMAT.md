@@ -368,6 +368,42 @@ its `from:` line with its own notes in the order a lesson is written (need, show
 owned and met, tasks to try), deep steps marked. `us_check.py BOOK N` flags an owned word the chapter never uses.
 `us_path.py ready ROLE` scores a role from what the learner's books and practice records show.
 
+## The shelf and the word lists (20 November 2026)
+
+Two more kinds of file. Neither is ever loaded whole: the scripts hand out only the entries a chapter needs.
+
+**The shelf**, `curriculum/shelf/<domain>.md`: outside things worth a learner's time, each tied to the card steps it serves. An entry:
+
+```
+### flexbox-froggy
+- kind: game
+- title: Flexbox Froggy
+- link: https://flexboxfroggy.com/
+- cost: free
+- checked: 2026-11-20
+- for: html-and-css 8
+- time: 30 minutes
+- covers: what the learner practises there, as seen on the site
+- misses: what the step teaches that it does not
+- after: the question to ask afterwards, on a case it did not show
+```
+
+`kind` is `game` (levels with feedback on the learner's own attempts), `lab` (a real environment in the browser) or `visual` (an interactive picture of a mechanism). The kinds `classic`, `incident`, `case` and `build` are reserved for readings, outage reports, case studies and build-it-yourself projects.
+
+Shelf rules. (S1) Every entry was opened on its `checked:` date, and what it says of the site was seen there; after six months it is opened again (the check notes it). (S2) `cost:` is `free`, `free part` (with what is free) or `paid`; a paid entry is never the only way through a step. (S3) `covers:` and `misses:` are exact, so the planner knows what the lesson must still teach. (S4) It is on the shelf only if it teaches the idea itself, by the learner's own attempts. (S5) Link and guide; never copy its content.
+
+The shelf changes no plan and no chapter. When a learner starts or comes back to a chapter whose `from:` steps an entry serves, `us_resume.py` adds one line to `private/RESUME.md`: "To play alongside chapter N: title (cost, time): link" (two at most; game, lab or visual; never a paid one). It is a suggestion beside the lesson, never instead of it, and finishing a game proves nothing: the chapter's own questions do.
+
+**The word lists**, `curriculum/words/<domain>.md`: the terms a learner should come to say precisely. One line each:
+
+```
+- **idempotent** | at: api-design 5 | means: doing it twice leaves the same state as doing it once | not: safe (a safe request changes nothing at all) | said: "Make the charge endpoint idempotent with a client key, so a retry cannot bill twice."
+```
+
+Word rules. (W1) `at:` is the card step that teaches the idea; a term with no such step is not listed. (W2) `means:` is plain words a newcomer can read. (W3) `not:` (optional) names the term it is confused with and the difference in one clause. (W4) `said:` is one sentence an engineer would say at work, on a concrete case, using the term correctly.
+
+A term taught in chapter k is due again in chapters k+1, k+3 and k+7. The chapter brief lists the terms due (four at most) with their lines; the writer uses each where it fits and never forces one; one "Check yourself" question in that chapter carries `term="..."` and asks the reader to use the term on a new case or tell it from its neighbour, never to define it. Understanding comes first: a term is never due before its step has been taught.
+
 ## Checking
 
 `python3 scripts/us_path.py check` must end "check ok". It refuses a missing part, a file over its limit, an id

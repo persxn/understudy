@@ -5,7 +5,10 @@
     python3 scripts/us_resume.py --next "TEXT" [BOOK ...]   set the "Next:" line of private/now.md, then rebuild
 
 Made from files only (each book's PLAN.md and STATUS.json, private/now.md, goal.md, route.md, levels.yaml,
-practice.json, weaknesses.md, build.md and machine.md), so it is safe to run at the end of every job.
+practice.json, weaknesses.md, build.md and machine.md, and the curriculum's shelf), so it is safe to run at
+the end of every job. A shelf game, lab or visual (not paid) named on the current chapter's shelf: line or
+serving its from: steps is suggested in one line ("To play alongside chapter N"), two at most. With no chapter
+finished but some sections written, the note names those sections and offers them for reading and practice.
 Under the weak spots: the first six lines of the learner summary (us_practice.py --summary).
 Same files, same note.
 """
@@ -104,6 +107,53 @@ def book_line(book, plan):
         ", skipped %s" % ranges(skipped) if skipped else "", todo), done
 
 
+def and_list(items):
+    """['a', 'b', 'c'] -> 'a, b and c'."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def parts_written(book):
+    """[(chapter, [section numbers])] of the chapters with some sections written and not all, in route order."""
+    plan, status, out = bf.load_plan(book), bf.read_status(book), []
+    for ch in us_plan.route_chapters(book, plan) or plan.chapters:
+        state, done, _ = us_plan.chapter_state(book, ch, status)
+        if state == "writing":
+            out.append((ch.number, sorted(done, key=bf.section_key)))
+    return out
+
+
+PLAY_MAX = 2      # suggestion lines at most; games never replace a lesson
+
+
+def play_lines(books, cur, reading):
+    """'To play alongside chapter N: TITLE (COST, TIME): LINK' for shelf entries (game, lab or visual, not paid)
+    whose for: steps meet the from: steps of each book's current chapter: the one being read in the book practised
+    last, else the next to write. None of it when no chapter has a from: line or nothing matches."""
+    chapters = []
+    for b in books:
+        plan = bf.load_plan(b)
+        nxt = us_plan.next_to_write(b, plan)
+        n = reading if b == cur and reading else nxt[0].number if nxt else None
+        ch = plan.chapter(n) if n else None
+        if ch is not None and (ch.from_refs or ch.shelf):
+            chapters.append(ch)
+    cur_ = us_plan.curriculum() if chapters else None
+    if cur_ is None or not cur_.shelf:
+        return []
+    import us_path
+    out = []
+    for ch in chapters:
+        steps = us_plan.chapter_steps(cur_, ch)
+        named = [e for i in ch.shelf for e in cur_.shelf if e["id"] == i]     # the plan's shelf: ids first
+        for e in named + [e for e in cur_.shelf if e not in named]:
+            f = e["fields"]
+            if f.get("kind") in us_path.PLAY_KINDS and f.get("cost", "paid") != "paid" and f.get("link") and \
+                    (e in named or set(us_path.shelf_steps(cur_, e)) & steps):
+                out.append("- To play alongside chapter %d: %s (%s, %s): %s" % (
+                    ch.number, f.get("title", e["id"]), f["cost"], f.get("time", "?"), f["link"]))
+    return list(dict.fromkeys(out))[:PLAY_MAX]
+
+
 def build(books):
     books = [b for b in books if bf.load_plan(b)]
     slugs = {os.path.basename(b.rstrip(os.sep)) for b in books}
@@ -129,8 +179,20 @@ def build(books):
     out += section("Last note (private/now.md)", private_file("now.md"))
     out += section("Your project (private/build.md, first lines)", private_file("build.md"), 5)
     out += ["", "## Today, with no AI"]
+    reading = 0
     if cur is None:
         out.append("- No book yet. When you are back, ask for your first book.")
+    elif not written and parts_written(cur):
+        plan, arg = bf.load_plan(cur), cur if short(cur) == cur else os.path.basename(cur.rstrip(os.sep))
+        parts = parts_written(cur)
+        for n, secs in parts:
+            out.append("- %s of chapter %d %s written; the chapter is not finished." % (
+                and_list(["Section " + secs[0]] if len(secs) == 1 else ["Sections " + secs[0]] + secs[1:]), n,
+                "is" if len(secs) == 1 else "are"))
+        out.append("- Read %s: `python3 scripts/us_reader.py --serve`, then open http://localhost:8765" % (
+            "it" if len(parts) == 1 and len(parts[0][1]) == 1 else "them"))
+        out.append("- Practise %s: `python3 scripts/us_practice.py %s --chapter %d`" % (
+            "it" if len(parts) == 1 and len(parts[0][1]) == 1 else "them", arg, parts[0][0]))
     elif not written:
         plan, arg = bf.load_plan(cur), cur if short(cur) == cur else os.path.basename(cur.rstrip(os.sep))
         first = (us_plan.route_chapters(cur, plan) or plan.chapters)[:1]
@@ -153,6 +215,7 @@ def build(books):
             due, "" if due == 1 else "s", sum(1 for q in qs if q["key"] not in store)))
         out.append("- Reading page: `python3 scripts/us_reader.py --serve`, then open http://localhost:8765")
         out.append("- Practise: `python3 scripts/us_practice.py %s` (your record: `--stats`)" % arg)
+    out += play_lines(books, cur, reading)
     spots = us_practice.weak_spots(store)
     noted = [l.strip() for l in private_file("weaknesses.md").splitlines() if l.strip().startswith(("-", "*"))][-5:]
     learner = [textwrap.shorten(l, 160, placeholder=" ...") for l in us_practice.summary_lines(books, store)[:6]]

@@ -11,6 +11,9 @@
                                    [--type TYPE] [--idea ID] [--wrong "NAME"]
                                                log one answer given in a lesson or check: practice.json,
                                                levels.yaml (in progress, next date), weaknesses.md
+    python3 scripts/us_practice.py words      each term asked with term=: times asked, right, last date
+    python3 scripts/us_practice.py habits [BOOK]   one line per habit, counted from your answers and the books'
+                                               files (also private/habits.md)
     python3 scripts/us_practice.py check BOOK N.M [--in FOLDER] [--answer-file PATH]
                                                test your own project against the section's model answers
                                                (check="COMMAND" blocks) and walk its checklists
@@ -137,9 +140,11 @@ def importance(plan):
     return out
 
 
-def written_chapters(book, plan):
-    status = bf.read_status(book)
-    return [ch for ch in plan.chapters if us_plan.chapter_state(book, ch, status)[0] in ("written", "reviewed")]
+def written_chapters(book, plan, chapter=None):
+    """Written and reviewed chapters; asked for one chapter, that chapter also when only some sections are written."""
+    status, ok = bf.read_status(book), ("written", "reviewed") + (("writing",) if chapter else ())
+    return [ch for ch in plan.chapters if us_plan.chapter_state(book, ch, status)[0] in ok
+            and (ch.number == chapter or us_plan.chapter_state(book, ch, status)[0] != "writing")]
 
 
 def book_questions(book, chapter=None):
@@ -152,7 +157,7 @@ def book_questions(book, chapter=None):
         return []
     slug, out, weight = slug_of(book), [], importance(plan)
     planned = {s.number: s for ch in plan.chapters for s in ch.sections}
-    for ch in written_chapters(book, plan):
+    for ch in written_chapters(book, plan, chapter):
         if chapter and ch.number != chapter:
             continue
         doc = bf.parse_chapter(bf.read_text(bf.chapter_path(book, ch.number)))
@@ -168,8 +173,9 @@ def book_questions(book, chapter=None):
                 out.append({"key": "%s/%s/q%d/%s" % (slug, sec.number, n, digest), "book": slug,
                             "book_title": plan.title or slug, "section": sec.number, "title": sec.title,
                             "chapter": ch.number, "question": q, "answer": a, "idea": tag["idea"] or fallback,
-                            "type": tag["type"] or "unknown", "wrong": tag["wrong"],
+                            "type": tag["type"] or "unknown", "wrong": tag["wrong"], "term": tag.get("term", ""),
                             "importance": weight.get(sec.number, 0)})
+                out[-1].update({k: tag[k] for k in ("read", "look") if k in tag})
     return out
 
 
@@ -346,7 +352,7 @@ def mark(store, q, answer, sure=False):
     rec = store.setdefault(q["key"], {"book": q["book"], "section": q["section"], "title": q["title"],
                                       "question": textwrap.shorten(q["question"], 70), "box": 1,
                                       "due": "", "history": []})
-    for f in ("idea", "type", "wrong"):
+    for f in ("idea", "type", "wrong", "term"):
         if q.get(f):
             rec[f] = q[f]
     now = today()
@@ -618,8 +624,8 @@ def record(argv):
     if len(args) != 3 or args[2] not in MARKS or not re.fullmatch(r"§?\d+\.\d+", args[1]):
         print(RECORD_USAGE)
         return 2
-    if qtype and qtype not in bf.Q_TYPES:
-        print("unknown --type %s; types: %s" % (qtype, ", ".join(bf.Q_TYPES)))
+    if qtype and qtype not in bf.Q_TYPES + (bf.Q_DRAW,):
+        print("unknown --type %s; types: %s" % (qtype, ", ".join(bf.Q_TYPES + (bf.Q_DRAW,))))
         return 2
     book, number, word = bf.resolve_book(args[0]), args[1].lstrip("§"), args[2]
     found = plan_section(book, number)
@@ -808,6 +814,77 @@ def check(argv):
 # ---------------------------------------------------------------- main
 
 
+def words_report(store):
+    """One line per term asked with term=: times asked, times right, last date; then the terms right twice."""
+    seen = {}
+    for rec in store.values():
+        if isinstance(rec, dict) and rec.get("term"):
+            seen.setdefault(rec["term"], []).extend(rec.get("history", []))
+    if not seen:
+        print("no term asked yet: no answered question carries term=")
+        return 0
+    right2 = 0
+    for term in sorted(seen, key=str.lower):
+        hist = sorted(seen[term])
+        right = sum(1 for h in hist if h.split()[-1] == "y")
+        right2 += right >= 2
+        print("%s: asked %d, right %d, last %s" % (term, len(hist), right, hist[-1].split()[0] if hist else "-"))
+    print("%d term%s answered right at least twice" % (right2, "" if right2 == 1 else "s"))
+    return 0
+
+
+def habit_lines(books, store):
+    """One line per habit, each ending with where its evidence is; [] when there is nothing to count."""
+    slugs = {slug_of(b) for b in books}
+    store = {k: r for k, r in store.items() if isinstance(r, dict) and r.get("book") in slugs}
+    answered = lambda q: bool(store.get(q["key"], {}).get("history"))
+    right = lambda q: sum(1 for h in store.get(q["key"], {}).get("history", []) if h.split()[-1] == "y")
+    qs = [q for b in books for q in book_questions(b)]
+    terms = {}
+    for rec in store.values():
+        if rec.get("term"):
+            terms.setdefault(rec["term"].lower(), []).extend(rec.get("history", []))
+    kinds, read_done, libs = {}, 0, []
+    for b in books:
+        entries = bf.read_library(b)[0]
+        libs += [os.path.join(slug_of(b), "LIBRARY.md")] if entries else []
+        for e in entries:
+            kinds[e["fields"].get("kind", "?")] = kinds.get(e["fields"].get("kind", "?"), 0) + 1
+            mine = [q for q in qs if q["book"] == slug_of(b) and q.get("read") == e["id"]]
+            read_done += bool(mine) and all(answered(q) for q in mine)
+    held = os.path.join(bf.private_dir(), "held.md")
+    held = [l for l in (bf.read_text(held).splitlines() if os.path.exists(held) else [])
+            if any(l.startswith("- %s §" % s_) for s_ in slugs)]
+    look = [q for q in qs if q.get("look")]
+    fix = [q for q in qs if q["type"] == "fix"]
+    draw = [q for q in qs if q["type"] == bf.Q_DRAW]
+    if not (any(answered(q) for q in qs) or terms or kinds or held):
+        return []
+    return [
+        "Words: %d term%s asked with term=, %d right at least twice (private/practice.json)" % (
+            len(terms), "" if len(terms) == 1 else "s", sum(1 for h in terms.values() if sum(x.split()[-1] == "y" for x in h) >= 2)),
+        "Outside readings: %s; %d with all their read= questions answered (%s, private/practice.json)" % (
+            ", ".join("%d %s" % (k, kind) for kind, k in sorted(kinds.items())) or "none", read_done,
+            ", ".join(libs) or "no LIBRARY.md"),
+        "Details found: %d of %d look= tasks answered (private/practice.json)" % (sum(map(answered, look)), len(look)),
+        "Repairs: %d of %d type=fix questions answered right (private/practice.json)" % (
+            sum(1 for q in fix if right(q)), len(fix)),
+        "Drawings: %d of %d type=draw tasks answered (private/practice.json)" % (sum(map(answered, draw)), len(draw)),
+        "Blocks waiting for your approval: %d (private/held.md)" % len(held)]
+
+
+def habits(argv):
+    """us_practice.py habits [BOOK]: print the habit lines and write them to private/habits.md."""
+    rest = positional(argv, set())
+    books = books_of(rest[0] if rest else None)
+    lines = habit_lines(books, load_store()) or [
+        "Nothing to count yet: no answered question, no LIBRARY.md entry, no term asked, no held block."]
+    text = "\n".join(lines[:12]) + "\n"
+    bf.write_text(os.path.join(bf.private_dir(), "habits.md"), text)
+    print(text, end="")
+    return 0
+
+
 def main(argv):
     if "--help" in argv or "-h" in argv:
         print(__doc__.strip())
@@ -816,6 +893,10 @@ def main(argv):
         return record(argv[1:])
     if argv and argv[0] == "check":
         return check(argv[1:])
+    if argv and argv[0] == "words":
+        return words_report(load_store())
+    if argv and argv[0] == "habits":
+        return habits(argv[1:])
     store = load_store()
     if "--stats" in argv:
         return stats(store)

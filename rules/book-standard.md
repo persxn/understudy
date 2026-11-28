@@ -15,7 +15,13 @@ book/<book>/chapters/fig/NN-name/<id>.svg   figures, made by scripts/us_draw.py
 book/<book>/STATUS.json           what is written and reviewed, kept by scripts
 book/<book>/FACTS.md              every checked fact and how it was checked; made by scripts/us_index.py
 book/<book>/MISTAKES.md           false statements a reader reported, watched for in later chapters (optional)
+book/<book>/LIBRARY.md            the book's own shelf: outside readings and things to try (optional, below)
+book/<book>/WORDS.md              terms this book teaches a practitioner to say precisely (optional, below)
 ```
+
+**LIBRARY.md** holds entries in the shelf format of `curriculum/FORMAT.md` (`### id`, then `- kind:` classic, case, incident, build, game, lab or visual, `- title:`, `- link:` https, `- cost:`, `- checked:` a real date, `- chapter: N`, `- why:` the problem it answered or what failed; optional `needs:`, `time:`, `skip:`), each with at least two questions tagged `read="id"` in chapter N, and a top-level line `- none: N (YYYY-MM-DD, reason)` when nothing fitted chapter N.
+
+**WORDS.md** holds one line per term in the word-list format, `- **term** | at: N.M | means: ... | not: ... | said: "..."`, where `at:` is a section of this book's plan whose text uses the term; such a term is due again in chapters N+1, N+3 and N+7.
 
 **BOOK.md**, written by the planner, kept by the writer: lines `Reader:`, `Promise:`, `Kind:`, `Running project or case:`, `Pictures:`, `Names:`, `Versions:`, then one line per written chapter, `Left at end of chapter N: ...` (files, state, where the project stands; 60 words at most; the writer of a chapter is shown the last two).
 
@@ -37,6 +43,8 @@ kind: skill
 
 - One line per section: `N.M Title | fields`. Fields: `teaches:` idea ids (short, lower-case, hyphenated, unique in the book); `needs:` ideas from **other chapters** this section leans on (inside a chapter, order is the dependency); `level:` 1 Use, 2 Explain, 3 Build, 4 Design, 5 Teach (default 1); a kind, `story`, `practice` or `short` (default: a lesson); `fig` when the section must contain a drawn figure. A story or practice that only applies earlier ideas needs no `teaches:`.
 - A chapter usually has 5 to 9 sections (the check warns outside 4 to 12), and ends in practice.
+- A chapter may carry, directly under its `### N Title` line, `shelf: ID[, ID]`: curriculum shelf entries to play alongside it, named in the resume note.
+- A section title cannot contain `|`.
 - Header lines above the first chapter: `run:` (`none` when there is nothing to run; `console` for a terminal tool; else the language, `c`, `python`); `kind:` one of `language`, `tool`, `framework`, `system`, `skill`; a tool book may add `state: docker`, `timeout: N`, `check: COMMAND`, `mask: REGEX`, `env: NAME=VALUE ...` (`rules/tool-books.md`).
 - `python3 scripts/us_plan.py check <book>` must pass before any chapter is written.
 
@@ -85,6 +93,13 @@ kind: memory                                       the script draws it and write
                                                    find-the-fault question is type=fix; on a practice
                                                    task, unseen="name" names the problem, case or
                                                    material the chapter has not used before it
+                                                   term="..." marks the question that has the reader
+                                                   use a word due again (us_plan.py brief), not define it;
+                                                   read="ID" a question on LIBRARY.md entry ID;
+                                                   look="where" a detail the reader finds in the tool's
+                                                   own help, docs, logs or source, never in the book;
+                                                   type=draw a task drawn by hand, its finish line a
+                                                   checklist under it
 <!-- checklist: id=first-test -->                  then a list of 3 to 10 yes/no tests the reader applies to their
                                                    own work, where nothing can be run
 <!-- resolves: 1.13 -->                           where an earlier "Simplified here" is repaid
@@ -92,14 +107,14 @@ kind: memory                                       the script draws it and write
 
 Code modes: `run` (default; builds with no warnings, exits 0), `compile` (must build; nothing pasted), `warns` (the warnings are pasted, then the output), `error` (must fail to build; the message is pasted), `crash` (killed by a signal: output so far, then a line such as `Segmentation fault`), `fragment` (not run).
 
-Attributes: `stdin="3 4\n"` (input; `^C` and `^D` are key presses), `wait=N` (each stdin item typed N seconds after the last; for containers and `^C`), `unrun="why"` (could not run here; show the expected output; retried on every run; the review checks it), `args="in.txt"`, `after=ID` (reads a file program ID made), `file=util.h` (saved for later programs), `exit=N`, `timeout=N`, `varies` (output changes between runs), `stderr=hide`, `nosan` (a memory fault on purpose), `danger="why"` (a risky shell command), `answer` (the output goes in the hidden answer that follows), `check="COMMAND"` (on a model answer: the reader's own program, run by COMMAND with the same input, must print this output; `python3 scripts/us_practice.py check <book> N.M --in THEIR-FOLDER` tests it with no AI). In prose, `{L:text}` (or `{L:ID:text}`) becomes the number of the line holding that text.
+Attributes: `stdin="3 4\n"` (input; `^C` and `^D` are key presses), `wait=N` (each stdin item typed N seconds after the last; for containers and `^C`), `unrun="why"` (could not run here; show the expected output; retried on every run; the review checks it), `args="in.txt"`, `after=ID` (reads a file program ID made), `file=util.h` (saved for later programs), `exit=N`, `timeout=N`, `varies` (output changes between runs), `stderr=hide`, `nosan` (a memory fault on purpose), `danger="why"` (a risky shell command; an unattended run holds it unrun and lists it in `private/held.md`), `answer` (the output goes in the hidden answer that follows), `check="COMMAND"` (on a model answer: the reader's own program, run by COMMAND with the same input, must print this output; `python3 scripts/us_practice.py check <book> N.M --in THEIR-FOLDER` tests it with no AI). In prose, `{L:text}` (or `{L:ID:text}`) becomes the number of the line holding that text.
 
 ## Terminal sessions
 
 A book's `console` fences are one continuing story for a reader who types along, and the runner depends on these rules:
 
 - The reader's home folder is shown as `/home/you` wherever a command prints it; say once that their own name stands there.
-- The first chapter starts in an empty home folder; each later chapter starts with what the one before left there. Each session starts in the folder where the last ended, except a chapter's first, which starts in the home folder. Never `cd` into a folder the reader is already in; never make again what an earlier chapter made.
+- The first chapter starts in an empty home folder; each later chapter starts with what the one before left there. Each session starts in the folder where the last ended, with the shell variables the chapter's earlier sessions set (`name=value` or `export`), except a chapter's first, which starts in the home folder with none. Never `cd` into a folder the reader is already in; never make again what an earlier chapter made.
 - `$ ` lines run in order on a terminal 80 columns wide (a here-document or a line ending in `\` continues). Every `$` line but the last must succeed; `exit=N` is for the last. The fence is rewritten with what they printed; never type output.
 - `env:` in the plan fixes what changes between runs (for Git, `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE`).
 - Use commands that behave the same on Linux, macOS and Git Bash: `printf` or a here-document, not `sed -i`.

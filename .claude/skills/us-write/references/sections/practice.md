@@ -3,7 +3,7 @@
 **Use it** to close every chapter (plan kind `practice`). It turns what the reader followed into what the reader can do alone. The question types and how to hide answers are in `../exercises.md`; this file is the section's shape.
 
 **Order of the parts.**
-1. One paragraph: what the reader can now do, and what this practice will prove.
+1. One paragraph: what the reader can now do, and what this practice will prove. Then **Revise this**: ten lines at most, each one thing the reader must be able to do from memory after this chapter, with its section number. It is the page they come back to before an exam or an interview, so it lists actions ("build the SLR table for a grammar of five productions, §7.4"), never topics.
 2. Guided tasks (two or three): the reader works on something already in the chapter, with a nudge. A change to an example, a prediction, a fault to find.
 3. On-your-own tasks (two or three): new material, no nudge, using several of the chapter's ideas together. At least one asks the reader to decide or explain, not just to produce.
 4. The chapter project or case: one larger task that uses the whole chapter, on the book's running project or on the reader's own material. State what done looks like so the reader knows when to stop, as a finish line they can test alone: `check=` on the model answer, or a checklist (`../exercises.md`).

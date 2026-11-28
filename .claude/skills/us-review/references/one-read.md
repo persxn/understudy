@@ -1,6 +1,6 @@
 # The one read: what the risk list cannot see
 
-Read at step 4 of the pass, after the risk list is settled. The writer marks doubtful facts; a script finds dangerous commands and broken references. Neither can see a chapter disagreeing with itself. So read the chapter file once, from top to bottom (this is the one place a whole chapter is read), as the reader on `BOOK.md` would, and hunt for five things only. Fix each where it stands with the smallest edit that makes it true. Do not restyle, reorder or rewrite; do not read it a second time.
+Read at step 4 of the pass, after the risk list is settled. The writer marks doubtful facts; a script finds dangerous commands and broken references. Neither can see a chapter disagreeing with itself. So read the chapter file once, from top to bottom (this is the one place a whole chapter is read), as the reader on `BOOK.md` would, and hunt for six things only. Fix each where it stands with the smallest edit that makes it true. Do not restyle, reorder or rewrite; do not read it a second time.
 
 **1. The case or running program disagrees with itself.** Names, times, amounts, counts, what was on the screen, what a file is called.
 
@@ -15,6 +15,10 @@ Read at step 4 of the pass, after the risk list is settled. The writer marks dou
 
 **5. It says it twice, or wanders.** A recap of the recap; a second picture for an idea that already has one; a side fact the book's promise does not need. Cut it; the chapter gets better and shorter.
 
-Keep a tally as you go (case, order, page, words, repeats) for the `REVIEW.md` line. What is wrong but too big for a small edit (a missing explanation, a section in the wrong place) is not fixed here: it is the one repair the rubric allows, or it is written as open.
+**6. A result nobody recomputed.** A table, a trace, a set, a count or a derivation the chapter works by hand and that carries no `checked` mark: recompute it with a short program of your own (in a scratch folder under the system temporary folder, never in the chapter) and compare entry by entry; different numbering of states or rows is not an error, a different item, entry or step is. Every complete program: run it once more on an input the chapter does not show (empty, invalid, longer than it expects) and fix a crash or a wrong answer. This is checking by doing; reading a table again proves nothing. A new entry in the book's `LIBRARY.md` is checked the same way: open its link, and make the entry say only what the page shows.
+
+> A parsing table printed with eleven rows: your program builds the same automaton and finds a reduce entry missing in rows 2 and 9. Fix the two rows; mark the table `checked`.
+
+Keep a tally as you go (case, order, page, words, repeats, recomputed) for the `REVIEW.md` line. What is wrong but too big for a small edit (a missing explanation, a section in the wrong place) is not fixed here: it is the one repair the rubric allows, or it is written as open.
 
 **Not this read's job:** style, word choice, a better example, anything that was merely not how you would have written it. The writer's voice stays.

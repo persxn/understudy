@@ -24,6 +24,10 @@ The files and their rules are in curriculum/FORMAT.md (UNDERSTUDY_CURRICULUM=FOL
     python3 scripts/us_path.py ready ROLE [--have "id:level, ..."] [--all]
                                                    a readiness score from the books' plans and practice records
                                                    (specialist lines only with --all)
+    python3 scripts/us_path.py shelf [WORDS|CARD[:STEPS]]
+                                                   shelf entries for those steps or words, in full; none
+                                                   given: one line per entry
+    python3 scripts/us_path.py say TERM ...        the word-list lines of these terms (also each book's WORDS.md)
     python3 scripts/us_path.py check               every file against curriculum/FORMAT.md
     python3 scripts/us_path.py status [--stale MONTHS]
                                                    per domain: tracks, cards built / reviewed / tested,
@@ -382,8 +386,8 @@ def load():
             if name.endswith(".md") and name not in DOCS:
                 strays.append(full)
             continue
-        if name.startswith("."):
-            continue
+        if name.startswith(".") or name in ("shelf", "words"):
+            continue                              # read by read_shelf and read_words
         for sub in sorted(os.listdir(full)):
             path = os.path.join(full, sub)
             if os.path.isdir(path):
@@ -413,6 +417,7 @@ class Curriculum:
         self.roles = {f.id: f for f in self.files if f.kind == "role"}
         self.maps = [f for f in self.files if f.kind == "map"]
         self.indexes = {f.domain: f for f in self.files if f.kind == "index"}
+        self.shelf, self.words = read_shelf(), read_words()
         self.planned = {subject_of(c[1])[0] for m in self.maps for _, c in m.rows() if len(c) > 1 and subject_of(c[1])[1]}
 
     def domains(self):
@@ -457,6 +462,212 @@ class Curriculum:
                 return hit
         return None
 
+# ---------------------------------------------------------------- the shelf and the word lists
+
+SHELF_FIELDS = ("kind", "title", "link", "cost", "checked", "for", "time", "covers", "misses", "after")
+SHELF_KINDS = ("game", "lab", "visual", "classic", "incident", "case", "build")
+PLAY_KINDS = ("game", "lab", "visual")             # the kinds us_resume suggests beside a chapter
+WORD_FIELDS, WORD_NEED = ("at", "means", "not", "said"), ("at", "means", "said")
+SHELF_DAYS, SHELF_TOKENS, WORD_TOKENS = 183, 130, 90
+COST_RE = re.compile(r"^(free|paid|free part \(.+\))$")
+
+
+def kind_files(sub):
+    """The .md files of curriculum/<sub>/, sorted."""
+    folder = os.path.join(curriculum_dir(), sub)
+    return [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n.endswith(".md")] if os.path.isdir(folder) else []
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def where_in(path, line):
+    return "%s:%d" % (os.path.relpath(path, os.path.dirname(curriculum_dir())), line)
+
+
+def read_shelf():
+    """Every shelf entry: {'id', 'where', 'lines', 'fields': {name: value}, 'bad': [message]}."""
+    return [e for path in kind_files("shelf") for e in shelf_entries(read(path), lambda ln, p=path: where_in(p, ln))]
+
+
+def shelf_entries(text, where):
+    """The shelf entries of one file's text; where(line number) names a line."""
+    out, cur = [], None
+    for ln, line in enumerate(text.splitlines(), 1):
+        m = re.match(r"^###\s+(\S+)\s*$", line)
+        if m:
+            cur = {"id": m.group(1), "where": where(ln), "lines": [line], "fields": {}, "bad": []}
+            out.append(cur)
+        elif line.startswith("#"):
+            cur = None
+        elif cur is not None:
+            cur["lines"].append(line)
+            f = re.match(r"^- ([a-z]+):\s*(.*?)\s*$", line)
+            if f and f.group(1) in cur["fields"]:
+                cur["bad"].append("%s: is written twice; keep one" % f.group(1))
+            elif f:
+                cur["fields"][f.group(1)] = f.group(2)
+            elif line.strip():
+                cur["bad"].append("cannot read '%s'; write '- field: value'" % line.strip()[:40])
+    for e in out:
+        while e["lines"] and not e["lines"][-1].strip():
+            e["lines"].pop()
+    return out
+
+
+def read_words():
+    """Every word line: {'term', 'where', 'line', 'fields': {name: value}, 'bad': [message]}."""
+    return [w for path in kind_files("words") for w in word_lines(read(path), lambda ln, p=path: where_in(p, ln))]
+
+
+def word_lines(text, where):
+    """The word lines of one file's text; where(line number) names a line."""
+    out = []
+    for ln, line in enumerate(text.splitlines(), 1):
+        m = re.match(r"^- \*\*(.+?)\*\*\s*\|(.*)$", line)
+        if not m:
+            continue
+        w = {"term": m.group(1).strip(), "where": where(ln), "line": line, "fields": {}, "bad": []}
+        for piece in [x.strip() for x in m.group(2).split(" | ") if x.strip()]:
+            key, sep, value = piece.partition(":")
+            key = key.strip()
+            if not sep or key in w["fields"]:
+                w["bad"].append("cannot read '%s'; write 'field: value' between ' | '" % piece[:40])
+            else:
+                w["fields"][key] = value.strip()
+        out.append(w)
+    return out
+
+
+def steps_of(cur, ident, steps):
+    """[(card, step)] an entry names, or a message when the card or a step does not exist."""
+    if ident not in cur.cards:
+        return "no card '%s'" % ident
+    have = [n for n, _, _ in card_steps(cur.cards[ident])]
+    gone = [n for n in steps or [] if n not in have]
+    if gone:
+        return "%s has steps 1 to %d; step %s does not exist" % (ident, len(have), ", ".join(map(str, gone)))
+    return [(ident, n) for n in (have if steps is None else steps)]
+
+
+def shelf_steps(cur, e):
+    """The (card, step) pairs of a shelf entry's for: line that exist."""
+    refs = card_refs(e["fields"].get("for", ""))[0]
+    return [p for i, st in refs for p in (lambda r: r if isinstance(r, list) else [])(steps_of(cur, i, st))]
+
+
+def word_step(cur, w):
+    """(card, step) of a word's at:, or None."""
+    refs = card_refs(w["fields"].get("at", ""))[0]
+    if len(refs) == 1 and refs[0][1] and len(refs[0][1]) == 1 and refs[0][0] in cur.cards:
+        return refs[0][0], refs[0][1][0]
+    return None
+
+
+def check_shelf_words(cur, errs, notes):
+    """ERRORs and notes of the shelf and word files (FORMAT.md, The shelf and the word lists)."""
+    seen = {}
+    for e in cur.shelf:
+        f, at = e["fields"], e["where"]
+        errs += [(at, "%s: %s" % (e["id"], b)) for b in e["bad"]]
+        if e["id"] in seen:
+            errs.append((at, "shelf id '%s' is used again (first at %s); rename one" % (e["id"], seen[e["id"]])))
+        seen.setdefault(e["id"], at)
+        missing = [k for k in SHELF_FIELDS if not f.get(k)]
+        if missing:
+            errs.append((at, "%s has no %s; an entry has %s" % (e["id"], ", ".join(missing), ", ".join(SHELF_FIELDS))))
+        for k in [k for k in f if k not in SHELF_FIELDS]:
+            errs.append((at, "%s has an unknown field '%s'; fields: %s" % (e["id"], k, ", ".join(SHELF_FIELDS))))
+        if f.get("kind") and f["kind"] not in SHELF_KINDS:
+            errs.append((at, "%s has kind '%s'; kinds: %s" % (e["id"], f["kind"], ", ".join(SHELF_KINDS))))
+        if f.get("link") and not f["link"].startswith("https://"):
+            errs.append((at, "%s link must start with https://" % e["id"]))
+        if f.get("cost") and not COST_RE.match(f["cost"]):
+            errs.append((at, "%s cost '%s'; write free, free part (what is free) or paid" % (e["id"], f["cost"])))
+        if f.get("checked"):
+            day = as_date(f["checked"])
+            if day is None or day > today():
+                errs.append((at, "%s checked: '%s' is not a real date up to today (YYYY-MM-DD)" % (e["id"], f["checked"])))
+            elif (today() - day).days > SHELF_DAYS:
+                notes.append((at, "%s was checked on %s, more than six months ago: open it again" % (e["id"], f["checked"])))
+        if f.get("for"):
+            refs, bad = card_refs(f["for"])
+            for piece in bad:
+                errs.append((at, "%s for: cannot read '%s'; write CARD STEPS; CARD STEPS" % (e["id"], piece)))
+            for i, st in refs:
+                got = steps_of(cur, i, st)
+                if isinstance(got, str):
+                    errs.append((at, "%s for: %s" % (e["id"], got)))
+        if tokens("\n".join(e["lines"])) > SHELF_TOKENS:
+            notes.append((at, "%s is about %d tokens (about %d at most): keep what the planner needs" % (
+                e["id"], tokens("\n".join(e["lines"])), SHELF_TOKENS)))
+    terms = {}
+    for w in cur.words:
+        f, at, key = w["fields"], w["where"], w["term"].lower()
+        errs += [(at, "%s: %s" % (w["term"], b)) for b in w["bad"]]
+        if key in terms:
+            errs.append((at, "the term '%s' is listed again (first at %s); keep one" % (w["term"], terms[key])))
+        terms.setdefault(key, at)
+        missing = [k for k in WORD_NEED if not f.get(k)]
+        if missing:
+            errs.append((at, "%s has no %s; a word line has at:, means:, said: (not: optional)" % (w["term"], ", ".join(missing))))
+        for k in [k for k in f if k not in WORD_FIELDS]:
+            errs.append((at, "%s has an unknown field '%s'; fields: %s" % (w["term"], k, ", ".join(WORD_FIELDS))))
+        if f.get("at"):
+            refs, bad = card_refs(f["at"])
+            if bad or len(refs) != 1 or not refs[0][1] or len(refs[0][1]) != 1:
+                errs.append((at, "%s at: '%s'; write one CARD STEP, such as api-design 5" % (w["term"], f["at"])))
+            else:
+                got = steps_of(cur, *refs[0])
+                if isinstance(got, str):
+                    errs.append((at, "%s at: %s" % (w["term"], got)))
+        if tokens(w["line"]) > WORD_TOKENS:
+            notes.append((at, "%s is about %d tokens (about %d at most)" % (w["term"], tokens(w["line"]), WORD_TOKENS)))
+
+
+def entry_text(e):
+    return "\n".join(e["lines"])
+
+
+def cmd_shelf(cur, args):
+    """No args: one line per entry; CARD[:STEPS]: the entries for those steps; else words in id, title, covers."""
+    if not args:
+        if not cur.shelf:
+            print("the shelf is empty (no curriculum/shelf/*.md entries)")
+            return 1
+        for e in cur.shelf:
+            f = e["fields"]
+            print("%s  %s  %s  for: %s" % (e["id"], f.get("kind", "?"), f.get("cost", "?"), f.get("for", "?")))
+        return 0
+    ident, _, spec = args[0].partition(":")
+    if len(args) == 1 and ident in cur.cards:
+        want = set(parse_steps(spec) or []) if spec else None
+        hits = [e for e in cur.shelf if any(i == ident and (want is None or n in want) for i, n in shelf_steps(cur, e))]
+    else:
+        want = words(" ".join(args))
+        hits = [e for e in cur.shelf if set(want) <= set(words(" ".join(
+            [e["id"].replace("-", " "), e["fields"].get("title", ""), e["fields"].get("covers", "")])))]
+    if not hits:
+        print("nothing on the shelf matches %s" % " ".join(args))
+        return 1
+    print("\n\n".join(entry_text(e) for e in hits))
+    return 0
+
+
+def cmd_say(cur, terms):
+    """The word-list lines of these terms: the curriculum's, then those of each book's WORDS.md."""
+    import us_bookfmt as bf
+    lines, missing = [], []
+    books = [w for b in bf.list_books() for w in bf.read_book_words(b)]      # each book's own WORDS.md, after
+    for t in terms:
+        hits = [w for w in cur.words if w["term"].lower() == t.lower()][:1]
+        hits += [w for w in books if w["term"].lower() == t.lower() and w["line"] not in [h["line"] for h in hits]]
+        lines.extend(w["line"] for w in hits) if hits else missing.append(t)
+    print("\n".join(lines + ["no term '%s' in the word lists" % t for t in missing]))
+    return 1 if missing else 0
+
 # ---------------------------------------------------------------- check
 
 
@@ -497,6 +708,7 @@ def check_all(cur, notes=None):
             check_mistakes(f, mistakes, us_check, err)
     check_cycles(cur, err)
     check_agree(cur, err)
+    check_shelf_words(cur, errs, notes)
     shared_words(cur, note)
     return errs
 
@@ -1137,8 +1349,8 @@ def check_cycles(cur, err):
 
 
 def counts_line(cur):
-    return "check ok: %d cards, %d maps, %d roles, %d indexes" % (
-        len(cur.cards), len(cur.maps), len(cur.roles), len(cur.indexes))
+    return "check ok: %d cards, %d maps, %d roles, %d indexes, %d shelf entries, %d words" % (
+        len(cur.cards), len(cur.maps), len(cur.roles), len(cur.indexes), len(cur.shelf), len(cur.words))
 
 
 def cmd_check(cur):
@@ -1786,7 +1998,7 @@ def cmd_ready(cur, ident, have, everything):
 USAGE = ("usage: us_path.py find WORDS | card ID | map DOMAIN/TRACK | index [DOMAIN] | spine CARD[:STEPS] ..."
          " | goal DOMAIN/TRACK [N|WORDS] | steps CARD:STEPS ... | words CARD|TRACK ... | role ROLE [--have \"id:level, ...\"]"
          " | ready ROLE [--have \"id:level, ...\"] [--all] | check | status [--stale MONTHS]"
-         " | mark ID|PATH reviewed|tested [--by \"TEXT\"]")
+         " | mark ID|PATH reviewed|tested [--by \"TEXT\"] | shelf [WORDS|CARD[:STEPS]] | say TERM ...")
 
 
 def option(argv, name):
@@ -1858,6 +2070,10 @@ def main(argv):
         return cmd_steps(cur, rest)
     if cmd == "goal" and rest:
         return cmd_goal(cur, rest[0], rest[1:])
+    if cmd == "shelf":
+        return cmd_shelf(cur, rest)
+    if cmd == "say" and rest:
+        return cmd_say(cur, rest)
     if cmd == "words" and rest:
         return cmd_words(cur, rest)
     if cmd == "check" and not rest:

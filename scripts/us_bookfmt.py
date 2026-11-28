@@ -53,6 +53,8 @@ class PlanChapter:
     sections: list = field(default_factory=list)
     from_refs: list = field(default_factory=list)   # (card id, [steps] or None) of its `from:` line
     from_line: int = 0
+    shelf: list = field(default_factory=list)       # curriculum shelf ids of its `shelf:` line
+    shelf_line: int = 0
 
 
 @dataclass
@@ -285,6 +287,7 @@ PLAN_BUDGET = re.compile(r"^budget\s*:\s*(.*?)\s*$", re.I)  # the learner's hour
 PLAN_TRACK = re.compile(r"^track\s*:\s*(.*?)\s*$", re.I)   # the goal's rows of a track map
 TRACK_ENTRY = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*)(?:\s+(\S.*))?$")
 PLAN_STEPS = re.compile(r"^(held|later|from)\s*:\s*(.*?)\s*$", re.I)   # curriculum steps: curriculum/FORMAT.md
+PLAN_SHELF = re.compile(r"^shelf\s*:\s*(.*?)\s*$", re.I)   # under a chapter: curriculum shelf ids to play alongside
 CARD_ENTRY = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*)(?:\s+(\S.*))?$")
 
 
@@ -363,6 +366,18 @@ def add_steps_line(plan, chapter, m, n):
             plan.later_books.add(n)              # a later book of a series: (book 2)
 
 
+def add_shelf_line(plan, chapter, m, n):
+    """Read a chapter's `shelf: ID[, ID]` line (directly under its heading, before the first section)."""
+    if chapter is None or chapter.sections or chapter.shelf_line:
+        plan.errors.append((n, "a shelf: line goes directly under its chapter's '### N Title' line, before the first "
+                               "section, once a chapter; move it there"))
+        return
+    ids = split_ids(m.group(1))
+    if not ids:
+        plan.errors.append((n, "shelf: names no entry; write shelf: ID, ID (ids from curriculum/shelf), or drop the line"))
+    chapter.shelf_line, chapter.shelf = n, ids
+
+
 def split_ids(text):
     """'a, b c' -> ['a', 'b', 'c']."""
     return [t for t in re.split(r"[,\s]+", text.strip()) if t]
@@ -394,6 +409,9 @@ def parse_fields(sec, fields, n, errors):
                 sec.level = int(v)
         elif sep and key == "kind" and value.strip().lower() in KINDS:
             sec.kind = value.strip().lower()
+        elif raw is fields[0] and not sep and (" " in f or f != f.lower()):
+            errors.append((n, "%s: a section title cannot contain '|' (it starts the fields); this line reads the "
+                              "title as '%s' and then '%s': take the '|' out of the title" % (sec.number, sec.title, f)))
         else:
             errors.append((n, "%s: unknown field '%s'; use teaches:, needs:, level:, fig, story, short or practice" % (sec.number, f)))
 
@@ -431,6 +449,8 @@ def parse_plan_text(text, path=""):
             add_track_line(plan, chapter, PLAN_TRACK.match(line), n)
         elif PLAN_STEPS.match(line):
             add_steps_line(plan, chapter, PLAN_STEPS.match(line), n)
+        elif PLAN_SHELF.match(line):
+            add_shelf_line(plan, chapter, PLAN_SHELF.match(line), n)
         elif PLAN_HEAD.match(line) and not chapter:
             m_head = PLAN_HEAD.match(line)
             plan.meta.setdefault(m_head.group(1).lower(), []).append((n, m_head.group(2)))
@@ -607,6 +627,7 @@ def passage_hash(lines, at):
 # wrong belief this question catches (optional); unseen: on a practice task, the name of the problem, case or
 # material the chapter has not used before its practice (optional).
 Q_TYPES = ("recall", "explain", "predict", "fix", "apply", "decide", "build")
+Q_DRAW = "draw"            # drawn by hand on paper; its finish line is a checklist under the task
 Q_APPLY = ("predict", "fix", "apply", "decide", "build")     # doing, as against saying
 Q_MARK = re.compile(r"^\s*<!--\s*q:(.*?)-->\s*$")
 CHECKLIST_MARK = re.compile(r"^\s*<!--\s*checklist:(.*?)-->\s*$")   # then a Markdown list of yes/no tests
@@ -618,8 +639,14 @@ def parse_q(line):
     if not m:
         return None
     attrs = parse_attrs(m.group(1))
-    return {"idea": attrs.get("idea", ""), "type": attrs.get("type", ""), "wrong": attrs.get("wrong", ""),
-            "unseen": attrs.get("unseen", "")}
+    tag = {"idea": attrs.get("idea", ""), "type": attrs.get("type", ""), "wrong": attrs.get("wrong", ""),
+           "unseen": attrs.get("unseen", "")}
+    if attrs.get("term"):
+        tag["term"] = attrs["term"]          # a word due again (us_plan.py brief) that this question has used
+    for key in ("read", "look"):             # read: a LIBRARY.md entry id; look: where the reader finds the detail
+        if key in attrs:
+            tag[key] = attrs[key]
+    return tag
 
 
 QUESTION_START = re.compile(r"^\s*(\d+[.)]\s|\*\*([A-Za-z]+\s+)?\d+([.:)]?\*\*|[.:)]\s)|\*\*(Exercise|Question|Task)\b|#{3,6}\s+(Exercise|Question|Task)\b)")
@@ -1155,3 +1182,97 @@ def plan_meta(book, key):
         return []
     return [value for _, value in parse_plan(path).meta.get(key.lower(), [])]
 
+
+# ---------------------------------------------------------------- the book's own shelf and words, the habits
+
+LIBRARY_KINDS = ("game", "lab", "visual", "classic", "case", "incident", "build")
+LIBRARY_NEED = ("kind", "title", "link", "cost", "checked", "chapter", "why")
+LIBRARY_MAY = ("needs", "time", "skip")
+READING_KINDS = ("classic", "case", "incident")      # an outside reading (us_plan.py brief: Outside reading due)
+LIBRARY_DAYS = 183                                    # a checked: date older than this: open the link again
+NONE_LINE = re.compile(r"^- none:\s*(.*?)\s*$")
+NONE_RE = re.compile(r"^(\d+)\s*\((\d{4}-\d{2}-\d{2})\s*,\s*(\S.*?)\)$")
+
+
+def today():
+    """Today's date; UNDERSTUDY_TODAY=YYYY-MM-DD fakes it for tests."""
+    import datetime
+    return datetime.date.fromisoformat(os.environ.get("UNDERSTUDY_TODAY") or datetime.date.today().isoformat())
+
+
+def as_date(text):
+    import datetime
+    try:
+        return datetime.date.fromisoformat(text.strip())
+    except ValueError:
+        return None
+
+
+def read_library(book):
+    """(entries, nones) of book/<book>/LIBRARY.md; ([], []) when there is none. Entries are shelf entries
+    (us_path.shelf_entries) with 'chapter' (an int, or None) and 'problems' (messages); nones are
+    {'line', 'chapter', 'text', 'problem'} for each top-level `- none: N (YYYY-MM-DD, reason)` line."""
+    path = os.path.join(book, "LIBRARY.md")
+    if not os.path.exists(path):
+        return [], []
+    import us_path
+    lines, nones = read_text(path).splitlines(), []
+    for k, line in enumerate(lines):
+        m = NONE_LINE.match(line)
+        if m:
+            got = NONE_RE.match(m.group(1))
+            day = as_date(got.group(2)) if got else None
+            nones.append({"line": k + 1, "chapter": int(got.group(1)) if got else None, "text": line,
+                          "problem": "" if day and day <= today() else
+                          "cannot read '%s'; write - none: N (YYYY-MM-DD, why nothing fitted)" % line.strip()[:60]})
+            lines[k] = ""
+    entries = us_path.shelf_entries("\n".join(lines), lambda ln: "LIBRARY.md:%d" % ln)
+    for e in entries:
+        f, bad = e["fields"], list(e["bad"])
+        missing = [k for k in LIBRARY_NEED if not f.get(k)]
+        if missing:
+            bad.append("has no %s; an entry has %s (%s optional)" % (", ".join(missing), ", ".join(LIBRARY_NEED),
+                                                                    ", ".join(LIBRARY_MAY)))
+        bad += ["has an unknown field '%s'" % k for k in f if k not in LIBRARY_NEED + LIBRARY_MAY]
+        if f.get("kind") and f["kind"] not in LIBRARY_KINDS:
+            bad.append("has kind '%s'; kinds: %s" % (f["kind"], ", ".join(LIBRARY_KINDS)))
+        if f.get("link") and not f["link"].startswith("https://"):
+            bad.append("link must start with https://")
+        if f.get("cost") and not us_path.COST_RE.match(f["cost"]):
+            bad.append("cost '%s'; write free, free part (what is free) or paid" % f["cost"])
+        day = as_date(f["checked"]) if f.get("checked") else None
+        if f.get("checked") and (day is None or day > today()):
+            bad.append("checked: '%s' is not a real date up to today (YYYY-MM-DD)" % f["checked"])
+        e["old"] = bool(day and day <= today() and (today() - day).days > LIBRARY_DAYS)
+        e["chapter"] = int(f["chapter"]) if f.get("chapter", "").isdigit() else None
+        if f.get("chapter") and e["chapter"] is None:
+            bad.append("chapter: '%s'; write the chapter's number" % f["chapter"])
+        e["problems"] = bad
+    return entries, nones
+
+
+def read_book_words(book):
+    """The word lines of book/<book>/WORDS.md (us_path.word_lines), each with 'section' ('N.M' of its at:, or
+    None) and 'chapter'."""
+    path = os.path.join(book, "WORDS.md")
+    if not os.path.exists(path):
+        return []
+    import us_path
+    out = us_path.word_lines(read_text(path), lambda ln: "WORDS.md:%d" % ln)
+    for w in out:
+        m = re.fullmatch(r"(\d+)\.(\d+)", w["fields"].get("at", "").strip())
+        w["section"] = "%d.%d" % (int(m.group(1)), int(m.group(2))) if m else None
+        w["chapter"] = int(m.group(1)) if m else None
+    return out
+
+
+def book_kind(book):
+    """The first word of BOOK.md's `Kind:` line, lower case, or ''."""
+    path = os.path.join(book, "BOOK.md")
+    m = re.search(r"^Kind:\s*(\w+)", read_text(path), re.M) if os.path.exists(path) else None
+    return m.group(1).lower() if m else ""
+
+
+def engineer_on():
+    """True when the "become an engineer" switch is on: private/standard.md exists."""
+    return os.path.exists(os.path.join(private_dir(), "standard.md"))

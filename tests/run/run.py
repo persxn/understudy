@@ -18,6 +18,7 @@ FIXTURE = os.path.join(HERE, "fixture.md")
 HAS_NODE = shutil.which("node") is not None
 RESULTS = []
 RESULTS_TRY = []
+SKIPPED = []   # tests not run for want of a tool
 
 
 def ordinary_user():
@@ -404,6 +405,75 @@ def rebuilt_story():
     write(paths[0], one)
 
 
+MUST_REFUSE = ["find . -name '*.o' -delete", "find /tmp/x -type f -delete", "git clean -fd", "git clean -f",
+               "git -C repo clean --force", "rm -f *.o", "rm -f build/*", "rm -fv out?.txt", "git reset --hard",
+               "git reset --hard HEAD~1", "git -C repo reset --hard origin/main", "truncate -s 0 log.txt",
+               "python3 -c 'import shutil; shutil.rmtree(\"build\")'", "python -c \"import os; os.rmdir('d')\"",
+               "cd demo && git clean -fdx", "echo $(git reset --hard)",
+               "python3 -c \"f = open('log.txt', 'r+'); f.truncate(0)\""]
+MUST_ALLOW = ["echo 'git reset --hard throws away your changes'", 'printf "rm -f *.o removes the objects\\n"',
+              "echo \"find . -delete would remove everything\"", "echo 'truncate cuts a file'",
+              "rm -f build.o", "rm notes.txt", "git reset --soft HEAD~1", "git clean -n", "find . -name '*.o'",
+              "python3 -c 'print(1 + 1)'", "git reset HEAD file.txt", "echo 'python3 -c \"shutil.rmtree(x)\"'",
+              "python3 -c \"print('truncate cuts a file')\""]
+
+
+def six_refusals():
+    import us_run as ur
+    bad = [c for c in MUST_REFUSE if not ur.dangerous(c)]
+    test("the six new refusals fire on %d must-refuse lines" % len(MUST_REFUSE), not bad, bad)
+    bad = [c for c in MUST_ALLOW if ur.dangerous(c)]
+    test("no false alarm on %d must-allow lines (printed strings, harmless forms)" % len(MUST_ALLOW), not bad, bad)
+    lines = ["# Six", "", "<!-- code: id=shown mode=fragment -->", "```console", "$ git reset --hard",
+             "$ find . -delete", "$ rm -f *.o", "```", "", "<!-- code: id=said -->", "```console",
+             "$ echo 'git clean -f removes untracked files'", "```", "", "<!-- code: id=wipe -->", "```console",
+             "$ truncate -s 0 notes.txt", "```", ""]
+    path = workspace("\n".join(lines))
+    code, out, err = us_run(path)
+    test("a mode=fragment block with the same words is not refused, nor a printed string",
+         "id=shown" not in out and "id=said  refused" not in out and "demo" not in out, out + err)
+    test("truncate in a console block is refused", "id=wipe  refused: 'truncate -s 0 notes.txt' is dangerous" in out,
+         out + err)
+
+
+def held_when_unattended():
+    """A danger= block with UNDERSTUDY_UNATTENDED=1 is held, listed in held.md; a normal run runs it and clears it."""
+    base = tempfile.mkdtemp(prefix="us-held-")
+    os.chmod(base, 0o755)
+    book, private = os.path.join(base, "books", "fx"), os.path.join(base, "private")
+    shutil.copytree(os.path.join(ROOT, "tests", "book", "fixture"), book)
+    chapter = os.path.join(book, "chapters", "01-first-steps.md")
+    text = read(chapter)
+    at = text.index("## 1.4 ")
+    block = ('<!-- code: id=wipe-demo danger="removes only the folder it made" -->\n```console\n'
+             '$ mkdir -p gone && rm -r gone && echo "removed"\n```\n\n')
+    write(chapter, text[:at] + block + text[at:])
+    e = env(UNDERSTUDY_PRIVATE=private, UNDERSTUDY_UNATTENDED="1")
+    code, out, err = us_run(chapter, "--only", "wipe-demo", environ=e)
+    held = os.path.join(private, "held.md")
+    rows = [l for l in read(held).splitlines() if l.startswith("- ")] if os.path.exists(held) else []
+    test("unattended: the danger= block is held, not run", "held 1" in out and "id=wipe-demo  held" in out
+         and "\nremoved\n" not in read(chapter), out + err)
+    test("unattended: held.md has one line with book, section, block id and the reason",
+         rows == ["- fx §1.3 id=wipe-demo: removes only the folder it made"], rows)
+    us_run(chapter, "--only", "wipe-demo", environ=e)
+    rows = [l for l in read(held).splitlines() if l.startswith("- ")]
+    test("held twice: still one line", len(rows) == 1, rows)
+    plan = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "us_plan.py"), "status", book],
+                          capture_output=True, text=True, env=e).stdout
+    test("us_plan.py status: the chapter reads 'written, held'",
+         re.search(r"(?m)^1 .*written, held", plan) and not re.search(r"(?m)^2 .*held", plan), plan)
+    normal = env(UNDERSTUDY_PRIVATE=private, UNDERSTUDY_UNATTENDED=None)
+    code, out, err = us_run(chapter, "--only", "wipe-demo", environ=normal)
+    rows = [l for l in read(held).splitlines() if l.startswith("- ")]
+    test("a normal session runs the block and clears its line", "\nremoved\n" in read(chapter) and not rows
+         and "held" not in out, out + err + str(rows))
+    plan = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "us_plan.py"), "status", book],
+                          capture_output=True, text=True, env=normal).stdout
+    test("us_plan.py status: no longer held", "held" not in plan, plan)
+    shutil.rmtree(base, ignore_errors=True)
+
+
 def first_round():
     """Fixes from the first validation round: an output fence after a blank line, a block that would hide
     a module, a program saved where the last session ended."""
@@ -551,6 +621,8 @@ def main():
     test("bash block runs", fence_after(first, "bash-loop") == "word: one\nword: two\nword: three")
     if HAS_NODE:
         test("javascript block runs", fence_after(first, "js-hello") == "1 4 9")
+    else:
+        SKIPPED.append("javascript block runs (no node)")
     test("console rewritten with real output; files from earlier programs stay",
          console_body(first, "look-around") == "$ cat notes.txt\nkept for later\n$ mkdir -p demo\n"
                                                "$ echo hello > demo/a.txt\n$ ls demo\na.txt",
@@ -842,6 +914,16 @@ for i in range(45):
     c21, o21, _ = try_("no programs here\n")
     test("try: input with no program is a problem", c21 == 1 and "no program" in o21, o21)
     test("try: the chapter file is never changed", "t-one" not in read(os.path.join(tb, "chapters", "01-one.md")))
+    c25, o25, _ = try_("Does it?\n\n```python\nprint('a')\nprint('b')\n```\n\n```console\n$ echo one\n$ echo two\n```\n")
+    test("try: a fence with no marker runs once in its own language (python in a C book), not kept",
+         c25 == 0 and o25.splitlines()[:7] == ["== input:3 (python)", "a", "b", "== input:8 (console)", "$ echo one",
+                                               "one", "$ echo two"] and not any(
+             x.startswith("try-") for x in os.listdir(store)), o25)
+    c26, o26, _ = try_("```python\nprint('before')\n1 / 0\n```\n\n```console\n$ echo one\n$ ls nosuch\n$ echo three\n```\n")
+    test("try: a program or session with a problem shows all it printed, every command of a session",
+         c26 == 1 and "\nbefore\nTraceback (most recent call last):" in o26 and "ZeroDivisionError" in o26 and
+         "$ echo one\none\n$ ls nosuch\nls: cannot access 'nosuch': No such file or directory\n$ echo three\nthree\n" in o26,
+         o26)
 
     # -- reproducible runs: a clean start, after=, dependencies in the cache key
     log_writer = ("<!-- code: id=add-line -->\n```python\nopen('log.txt', 'a').write('entry\\n')\n"
@@ -987,11 +1069,13 @@ for i in range(45):
             os.environ.clear()
             os.environ.update(saved[2])
 
+    six_refusals()
+    held_when_unattended()
     first_round()
     shutil.rmtree(TMP, ignore_errors=True)
     passed = sum(RESULTS)
     failed = len(RESULTS) - passed
-    print(f"{passed} passed, {failed} failed")
+    print(f"{passed} passed, {failed} failed" + (f", {len(SKIPPED)} skipped" if SKIPPED else ""))
     return 1 if failed else 0
 
 

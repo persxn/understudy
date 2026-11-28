@@ -19,7 +19,7 @@ description: Entry point and guide. Use first in any session where the learner g
 Everything they did offline is in local files, so a month away loses nothing. After a break, read `references/coming-back.md` (index of references: `references/README.md`).
 
 1. Run `python3 scripts/us_resume.py`, then read `private/RESUME.md`. Run `python3 scripts/us_practice.py --stats`: weak spots, and each section practised offline with its box (2 or higher: answered right offline).
-2. Say in two lines where they are and what is next.
+2. Say in two lines where they are and what is next; add its "To play" line, if any.
 3. List their weak spots first, then the sections practised offline: each is worth a quick spoken check, not a full test (`rules/levels.md`, "Offline practice"). Then wait.
 
 ## Progress page

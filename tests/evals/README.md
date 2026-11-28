@@ -11,8 +11,7 @@ against. Run them after any change to the skills or the rules:
 3. A change is good when no line of the last run falls and nothing in the journals blocks.
 
 Last run, 18 November 2026 (independent readers, seven lines): Python 8.4, operating systems 8.1 (accuracy 6: one
-claim about a case nobody ran; since fixed and made a rule), usability testing 8.9. The measured results and the
-chapters are in [`examples/final-validation/`](../../examples/final-validation/README.md).
+claim about a case nobody ran; since fixed and made a rule), usability testing 8.9. The chapters are in `examples/final-validation/`.
 
 | Case | Kind | Learner |
 |---|---|---|

@@ -8,6 +8,7 @@ Prints one line per test and "N passed, M failed"; exit 1 on failure.
 
     python3 tests/tools/stage5.py
 """
+import json
 import os
 import re
 import shutil
@@ -418,8 +419,12 @@ def track_refuses_a_goal_card_only_left_for_later():
     path = book("b", plan_text("track: testing/track 1-2, 4\nlater: gamma (second book)",
                                (("One", "from: alpha; beta", "a"),)))
     code, out = run(cur, "us_plan.py", "check", path)
-    check(code == 1 and errors(out) == ["error PLAN.md:4: gamma is in the goal's rows (track:) but this book teaches none "
-                                        "of it: teach at least the steps the goal cannot do without"], out)
+    check(code == 0 and "warn PLAN.md:4: note: gamma is in the goal's rows (track:) and wholly under later:; this "
+          "book teaches none of it" in out, out)                # wholly later, any reason: a note (work order 18)
+    path = book("b", plan_text("track: testing/track 1-2, 4\nlater: gamma 2-6 (second book)",
+                               (("One", "from: alpha; beta", "a"),)))
+    code, out = run(cur, "us_plan.py", "check", path)          # step 1 accounted for nowhere else: still refused
+    check(code == 1 and any("gamma" in e for e in errors(out)), out)
     for head, src in (("later: gamma 2-6", "from: alpha; beta; gamma 1"), ("held: gamma 1-2\nlater: gamma 3-6",
                                                                           "from: alpha; beta"),
                       ("held: gamma", "from: alpha; beta")):
@@ -540,6 +545,13 @@ def track_line_kept_by_the_other_commands():
 # ---------------------------------------------------------------- brief, move and the other commands
 
 
+def no_words_line(out):
+    """A brief without the WORDS.md line a new book gets at its end (work order 15), and the blank line before it."""
+    if out and out[-1].startswith("Add to WORDS.md one line"):
+        return out[:-2]
+    return out
+
+
 @test
 def brief_appends_the_notes_of_the_chapters_steps():
     cur = curriculum()
@@ -548,6 +560,7 @@ def brief_appends_the_notes_of_the_chapters_steps():
                                                                    ("Two", "", "b"))))
     code, before = run(cur, "us_plan.py", "brief", plain, "1")
     code, out = run(cur, "us_plan.py", "brief", path, "1")
+    before, out = no_words_line(before), no_words_line(out)
     check(code == 0 and out[:len(before)] == before, (before, out))
     import us_path
     def block(k, deep=""):
@@ -574,6 +587,7 @@ def brief_appends_the_notes_of_the_chapters_steps():
         "wording is copied:"), us_path.NOTES_HEAD)
     old = curriculum({"alpha": card("alpha", notes=False), "gamma": card("gamma", notes=False)})   # old form
     code, out = run(old, "us_plan.py", "brief", path, "1")
+    out = no_words_line(out)
     check(out[len(before) + 2:] == ["alpha, steps 3-4 of 6", "3. Alpha step 3 with `cmd3`.", "  State and danger:",
                                     "  - `alpha wipe` deletes the work.", "  Words to own: alpha state",
                                     "4. Alpha step 4 with `cmd4`.", "  Teach against:",
@@ -707,6 +721,129 @@ def check_flags_each_word_once_and_only_with_a_from_line():
     path = book("b", text, {1: chapter(1, "One", "Nothing.")})
     code, out = run(None, "us_check.py", path, "1")
     check(word_flags(out) == [], out)
+
+
+# ---------------------------------------------------------------- the shelf and the word lists
+
+FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
+
+def shelf_curriculum(shelf=None, words=None):
+    """The usual curriculum plus the fixture shelf and word list (or the given texts)."""
+    cur = curriculum()
+    write(os.path.join(cur, "shelf", "testing.md"), shelf if shelf is not None else read(os.path.join(FIX, "shelf.md")))
+    write(os.path.join(cur, "words", "testing.md"), words if words is not None else read(os.path.join(FIX, "words.md")))
+    return cur
+
+
+@test
+def shelf_and_words_are_checked():
+    cur = shelf_curriculum()
+    code, out = run(cur, "us_path.py", "check")
+    check(code == 0 and out[-1] == "check ok: 3 cards, 0 maps, 0 roles, 0 indexes, 2 shelf entries, 3 words", out)
+    good, words = read(os.path.join(FIX, "shelf.md")), read(os.path.join(FIX, "words.md"))
+    bad = (good.replace("kind: lab", "kind: quiz").replace("https://example.org/beta-lab", "http://example.org/b")
+           .replace("free part (the first room)", "cheap").replace("for: beta 1", "for: beta 9")
+           .replace("- time: 20 minutes\n", "- colour: red\n") + good.split("\n\n", 1)[1].split("\n\n")[0]
+           .replace("2026-11-18", "2099-01-01"))
+    cur = shelf_curriculum(bad, words.replace("at: gamma 1", "at: delta 1") + words.splitlines()[2] + "\n")
+    code, out = run(cur, "us_path.py", "check")
+    errs = "\n".join(l for l in out if l.startswith("ERROR"))
+    for needle in ("beta-lab has kind 'quiz'", "beta-lab link must start with https://", "beta-lab cost 'cheap'",
+                   "beta-lab for: beta has steps 1 to 6; step 9 does not exist", "beta-lab has no time",
+                   "beta-lab has an unknown field 'colour'", "shelf id 'alpha-game' is used again",
+                   "alpha-game checked: '2099-01-01' is not a real date", "wipe at: no card 'delta'",
+                   "the term 'loop' is listed again"):
+        check(needle in errs, (needle, out))
+    cur = shelf_curriculum(good.replace("2026-11-18", "2025-01-01", 1))
+    code, out = run(cur, "us_path.py", "check")
+    check(code == 0 and any("alpha-game was checked on 2025-01-01, more than six months ago" in l for l in out), out)
+
+
+@test
+def shelf_and_say_commands():
+    cur = shelf_curriculum()
+    code, out = run(cur, "us_path.py", "shelf")
+    check(code == 0 and out == ["alpha-game  game  free  for: alpha 2",
+                                "beta-lab  lab  free part (the first room)  for: beta 1"], out)
+    code, out = run(cur, "us_path.py", "shelf", "alpha:2")
+    check(code == 0 and out[0] == "### alpha-game" and out[-1].startswith("- after:") and len(out) == 11, out)
+    code, out = run(cur, "us_path.py", "shelf", "sandbox")
+    check(code == 0 and out[0] == "### beta-lab", out)
+    code, out = run(cur, "us_path.py", "shelf", "alpha:5")
+    check(code == 1 and out == ["nothing on the shelf matches alpha:5"], out)
+    code, out = run(cur, "us_path.py", "say", "Loop")
+    check(code == 0 and out == [read(os.path.join(FIX, "words.md")).splitlines()[2]], out)
+    code, out = run(cur, "us_path.py", "say", "nope")
+    check(code == 1 and out == ["no term 'nope' in the word lists"], out)
+
+
+def words_plan():
+    return ("# Book\nfor: t\nrun: none\n\n### 1 One\nfrom: alpha 1\n1.1 A | teaches: a\n\n### 2 Two\nfrom: alpha 2-6\n"
+            "2.1 B | teaches: b\n\n### 3 Three\nfrom: beta; gamma\n3.1 C | teaches: c\n")
+
+
+@test
+def words_in_the_brief():
+    cur = shelf_curriculum()
+    path = book("b", words_plan())
+    code, out = run(cur, "us_plan.py", "brief", path, "2")
+    text = "\n".join(no_words_line(out))
+    check(code == 0 and "\nWords due again:\n- **loop** | at: alpha 1" in text and text.endswith(
+        'One Check yourself question carries term="..." and asks the reader to use the term on a new case or tell it '
+        'from its neighbour, not to define it.') and "Words to say precisely" not in text, out)
+    code, out = run(cur, "us_plan.py", "brief", path, "3")       # beta 1 and gamma 1 here; nothing taught in 2 is a word
+    text = "\n".join(out)
+    check("Words to say precisely:\n- **reconcile**" in text and "- **wipe**" in text and "Words due again" not in text,
+          out)
+
+
+@test
+def due_words_are_notes_in_the_chapter_check():
+    cur = shelf_curriculum()
+    q = "<!-- q: idea=b type=apply -->\n1. Q?\n\n<details>\n<summary>Answer</summary>\n\nA.\n\n</details>\n\n"
+    ch2 = "# Chapter 2: Two\n\n## 2.1 B\n\nText.\n\n**Check yourself**\n\n" + q
+    code, out = run(cur, "us_check.py", book("b", words_plan(), {2: ch2}), "2")
+    check([l for l in out if "due again" in l] == [
+        "NOTE chapters/02-chapter-2.md words due again here and not used: loop (use each where it fits; never force one)",
+        'NOTE chapters/02-chapter-2.md words are due again here (loop) but no q tag carries term=: give one Check '
+        'yourself question term="..."'], out)
+    ch2 = ch2.replace("Text.", "The loop again.").replace("type=apply", 'type=apply term="loop"')
+    code, out = run(cur, "us_check.py", book("b", words_plan(), {2: ch2}), "2")
+    check(not any("due again" in l for l in out), out)
+
+
+@test
+def resume_suggests_a_game_for_the_current_chapter():
+    cur = shelf_curriculum()
+    plan = "# Book\nfor: t\nrun: none\n\n### 1 One\nfrom: alpha 1-2\n1.1 A | teaches: a\n"
+    path = book("b", plan)
+    resume = os.path.join(TMP, "private", "RESUME.md")
+    run(cur, "us_resume.py", path)
+    lines = read(resume).splitlines()
+    today = lines.index("## Today, with no AI")
+    check("- To play alongside chapter 1: Alpha Levels (free, 30 minutes): https://example.org/alpha-game"
+          in lines[today:] and not any("Beta Sandbox" in l for l in lines), lines)
+    run(None, "us_resume.py", path)                      # no shelf: exactly the note it was before
+    before = read(resume)
+    path2 = book("b", plan.replace("from: alpha 1-2\n", ""))
+    run(cur, "us_resume.py", path2)                      # no from: line: nothing added
+    same = before.replace(path, path2).replace(os.path.relpath(path), os.path.relpath(path2))   # the note also names the book by relative path
+    check("To play" not in before and read(resume) == same, (before, read(resume)))
+
+
+@test
+def practice_words_counts_terms_asked():
+    private = os.path.join(TMP, "private")
+    os.makedirs(private, exist_ok=True)
+    write(os.path.join(private, "practice.json"), json.dumps({
+        "b/2.2/q1/x": {"term": "loop", "history": ["2026-11-01 10:00:00 y", "2026-11-03 10:00:00 y"]},
+        "b/3.1/q1/y": {"term": "loop", "history": ["2026-11-02 10:00:00 n"]},
+        "b/3.1/q2/z": {"term": "reconcile", "history": ["2026-11-04 10:00:00 y"]},
+        "b/1.1/q1/w": {"history": ["2026-11-04 10:00:00 y"]}}))
+    code, out = run(None, "us_practice.py", "words")
+    check(code == 0 and out == ["loop: asked 3, right 2, last 2026-11-03", "reconcile: asked 1, right 1, last 2026-11-04",
+                                "1 term answered right at least twice"], out)
 
 
 def main():

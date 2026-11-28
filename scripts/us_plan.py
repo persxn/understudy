@@ -1,6 +1,6 @@
 """Check a book's PLAN.md, brief the writer of a chapter, and track progress.
 
-  us_plan.py check BOOK            validate PLAN.md
+  us_plan.py check BOOK [--orders] validate PLAN.md (--orders: every order note, not the first three)
   us_plan.py brief BOOK N          one-page brief for the writer of chapter N
   us_plan.py taught BOOK WORD...   where each word or phrase is taught, if anywhere
   us_plan.py next BOOK             what to write next
@@ -47,6 +47,7 @@ brief adds the curriculum's notes for the chapter's steps.
 """
 import collections
 import datetime
+import hashlib
 import os
 import re
 import sys
@@ -185,18 +186,29 @@ def check_load(plan, warnings):
                              % ", ".join(s.number for s in run)))
 
 
-def cmd_check(book):
-    """Print problems, or 'plan ok: ...'; exit 1 on errors."""
+ORDER_NOTES = 3          # order notes shown before the rest are summed up in one line (--orders: all)
+
+
+def cmd_check(book, orders=False):
+    """Print problems, or 'plan ok: ...'; exit 1 on errors. More than ORDER_NOTES order notes ('is this order
+    meant?'): the first ones, then one line counting the rest, unless orders."""
     plan = need_plan(book)
     errors, warnings = check_plan(plan)
     counts = check_curriculum(book, plan, errors, warnings)
     budget = check_budget(book, plan, errors)
+    check_shelf_ids(plan, errors)
     series = check_one_book(book, plan, errors)
     errors, warnings = sorted(errors), sorted(warnings)
+    order = [w for w in warnings if w[1].endswith("is this order meant?")]
+    hidden = order[ORDER_NOTES:] if not orders else []
     for line, msg in errors:
         print("error PLAN.md:%d: %s" % (line, msg))
     for line, msg in warnings:
-        print("warn PLAN.md:%d: %s" % (line, msg))
+        if (line, msg) not in hidden:
+            print("warn PLAN.md:%d: %s" % (line, msg))
+    if hidden:
+        print("warn PLAN.md:%d: and %d more order notes (python3 scripts/us_plan.py check %s --orders lists them); a "
+              "plan that follows its goal's Order may ignore them." % (hidden[0][0], len(hidden), book))
     if errors:
         return 1
     ideas = sum(len(s.teaches) for s in plan.sections())
@@ -228,6 +240,71 @@ def check_one_book(book, plan, errors):
                                          "later:, and only if the goal still does not fit make it a series with "
                                          "later: ... (book 2)" % (len(plan.chapters), BOOK_CHAPTERS)))
     return len(series_steps(cur, plan)) if cur else 0
+
+
+DUE_LINE = ("Use each where it fits; never force one. One Check yourself question carries term=\"...\" and asks the "
+            "reader to use the term on a new case or tell it from its neighbour, not to define it.")
+DUE_AFTER, DUE_MAX = (1, 3, 7), 4      # a term taught in chapter k is due again in k+1, k+3, k+7
+
+
+def chapter_steps(cur, ch):
+    """The (card, step) pairs on chapter ch's from: line."""
+    return {(i, n) for i, st in ch.from_refs if i in cur.cards for n in (card_numbers(cur, i) if st is None else st)}
+
+
+def taught_in(cur, plan):
+    """{(card, step): the first chapter whose from: line names it}."""
+    first = {}
+    for c in plan.chapters:
+        for pair in chapter_steps(cur, c):
+            first.setdefault(pair, c.number)
+    return first
+
+
+def words_here(cur, plan, n):
+    """Word-list entries whose at: step is on chapter n's from: line."""
+    import us_path
+    mine = chapter_steps(cur, plan.chapter(n))
+    return [w for w in cur.words if us_path.word_step(cur, w) in mine]
+
+
+def words_due(cur, plan, n):
+    """At most four word-list entries taught in chapter n-1, n-3 or n-7, nearest first."""
+    import us_path
+    first = taught_in(cur, plan)
+    due = [(n - first[us_path.word_step(cur, w)], k, w) for k, w in enumerate(cur.words)
+           if us_path.word_step(cur, w) in first and n - first[us_path.word_step(cur, w)] in DUE_AFTER]
+    return [w for _, _, w in sorted(due, key=lambda x: (x[0], x[1]))][:DUE_MAX]
+
+
+def book_words_due(book, n):
+    """WORDS.md lines of this book taught in chapter n-1, n-3 or n-7, nearest first."""
+    return [w for d in DUE_AFTER for w in bf.read_book_words(book) if w["chapter"] == n - d]
+
+
+def all_words_due(book, plan, n, cur):
+    """The curriculum's words due again in chapter n (cur may be None), then this book's; DUE_MAX at most."""
+    due = words_due(cur, plan, n) if cur else []
+    seen = {w["term"].lower() for w in due}
+    for w in book_words_due(book, n):
+        if w["term"].lower() not in seen:
+            seen.add(w["term"].lower())
+            due.append(w)
+    return due[:DUE_MAX]
+
+
+def check_shelf_ids(plan, errors):
+    """ERROR for a chapter's shelf: id that is not on the curriculum's shelf."""
+    lines = [c for c in plan.chapters if c.shelf]
+    if not lines:
+        return
+    cur = curriculum()
+    known = {e["id"] for e in cur.shelf} if cur else set()
+    for c in lines:
+        for ident in c.shelf:
+            if ident not in known:
+                errors.append((c.shelf_line, "shelf: no entry '%s' on the curriculum's shelf; see python3 "
+                                             "scripts/us_path.py shelf" % ident))
 
 
 def series_steps(cur, plan):
@@ -417,6 +494,12 @@ def check_track(book, plan, cur, touched, sets, errors, warnings, series=()):
                                          "account for them under held: or later:" % (ident, n, ref)))
             elif not any(i == ident for k in ("from", "held") for i, _ in sets[k]) and \
                     any(i == ident for i, _ in sets["later"]) and \
+                    all((ident, n) in sets["later"] for n in card_numbers(cur, ident)) and \
+                    not all((ident, n) in series for n in card_numbers(cur, ident)):   # wholly later: a note, no error
+                warnings.append((line, "note: %s is in the goal's rows (track:) and wholly under later:; this book "
+                                       "teaches none of it" % ident))
+            elif not any(i == ident for k in ("from", "held") for i, _ in sets[k]) and \
+                    any(i == ident for i, _ in sets["later"]) and \
                     not all((ident, n) in series for n in card_numbers(cur, ident)):   # left for book 2: taught there
                 errors.append((line, "%s is in the goal's rows (track:) but this book teaches none of it: teach at "
                                      "least the steps the goal cannot do without" % ident))
@@ -577,7 +660,107 @@ def cmd_brief(book, n):
         cur = curriculum()
         print("\n" + us_path.NOTES_HEAD)
         print("\n".join(us_path.chapter_notes(refs, cur) if cur else ["(no curriculum folder: no notes)"]))
+    cur = curriculum() if refs else None
+    here, due = words_here(cur, plan, n) if cur else [], all_words_due(book, plan, n, cur)
+    if here:
+        print("\nWords to say precisely:\n" + "\n".join(w["line"] for w in here))
+    if due:
+        print("\nWords due again:\n" + "\n".join(w["line"] for w in due) + "\n" + DUE_LINE)
+    for line in habits_due(book, plan, n):
+        print("\n" + line)
     return 0
+
+# ---------------------------------------------------------------- what is due (outcomes; the assistant finds the content)
+
+
+READING_EVERY = 3            # teaching chapters an outside reading may wait
+LOOK_KINDS = ("tool", "framework", "system")
+WORDS_LINE = ("Add to WORDS.md one line for each term this chapter teaches that a practitioner says precisely (three "
+              "at most a chapter): - **term** | at: %d.M | means: plain words | not: the term it is confused with "
+              "(the difference) | said: \"one sentence as said at work\"")
+READING_LINE = ("Outside reading due (about one for every three chapters): for what chapters %d to %d teach, find ONE "
+                "original source: a classic paper or book chapter, a large system's own engineering write-up, or an "
+                "original outage report. How, and what the entry must hold: .claude/skills/us-write/references/"
+                "outside.md. If nothing fits this reader yet, write \"- none: %d (date, why)\" in LIBRARY.md.")
+LOOK_LINE = ("One find-it-yourself task in this chapter's practice: a default, a flag, an error, a limit or a log line "
+             "the reader finds in the tool's own help, documentation, logs or source, never in this book. Tag it "
+             "look=\"where they find it\".")
+DRAW_LINE = ("One draw-it-by-hand task (type=draw) in this chapter's practice: a problem with constraints, drawn on "
+             "paper and judged with the checklist in .claude/skills/us-design/references/drawing-ladder.md.")
+
+
+def teaching_chapter(ch):
+    """A chapter with at least one lesson section."""
+    return any(s.kind == "lesson" for s in ch.sections)
+
+
+def reading_due(book, plan, n):
+    """The first chapter of the span an outside reading is due for in chapter n, or None: the switch is on, n >= 3,
+    chapter n has no reading or none: line, and at least READING_EVERY teaching chapters run from the one after the
+    last chapter that has one (or from chapter 1) to n."""
+    if n < 3 or not bf.engineer_on():
+        return None
+    entries, nones = bf.read_library(book)
+    marked = {e["chapter"] for e in entries if e["fields"].get("kind") in bf.READING_KINDS and e["chapter"]}
+    marked |= {x["chapter"] for x in nones if x["chapter"] and not x["problem"]}
+    if n in marked:
+        return None
+    start = max([c for c in marked if c < n], default=0) + 1
+    span = [c for c in plan.chapters if start <= c.number <= n and teaching_chapter(c)]
+    return start if len(span) >= READING_EVERY else None
+
+
+def look_due(book, n):
+    """A find-it-yourself task is due: a tool, framework or system book (BOOK.md Kind:), from chapter 2."""
+    return n >= 2 and bf.book_kind(book) in LOOK_KINDS
+
+
+def draw_due(book, n, plan=None):
+    """The drawing rule applies: the switch on, from chapter 2, in a system book (BOOK.md Kind:) or a book whose
+    plan's track: line names the system-design domain."""
+    design = any(ref.split("/")[0] == "system-design" for _, ref, _ in (plan.track if plan else []))
+    return n >= 2 and bf.engineer_on() and (bf.book_kind(book) == "system" or design)
+
+
+def words_line_due(book, plan, n):
+    """The WORDS.md line: the chapter teaches an idea, and the book keeps WORDS.md, or the switch is on, or no chapter
+    is fully written yet (a new book starts its word list; an older book without one stays as it was)."""
+    ch = plan.chapter(n)
+    if not (ch and any(s.teaches for s in ch.sections)):
+        return False
+    if os.path.exists(os.path.join(book, "WORDS.md")) or bf.engineer_on():
+        return True
+    status = bf.read_status(book)
+    return not any(chapter_state(book, c, status)[0] in ("written", "reviewed") for c in plan.chapters)
+
+
+DOSE_END = "It takes the place of one on-your-own task; the practice keeps its usual size."
+
+
+def chapter_dose(book, plan, n):
+    """The one outside dose of chapter n, or None: ('reading', first chapter of its span) when a reading is due; else,
+    where the drawing rule applies, ('draw',) in even chapters and ('look',) in odd ones; else ('look',) where the
+    find-it-yourself rule applies. At most one a chapter, so the practice keeps its size."""
+    start = reading_due(book, plan, n)
+    if start is not None:
+        return ("reading", start)
+    if draw_due(book, n, plan):
+        return ("draw",) if n % 2 == 0 else ("look",)
+    if look_due(book, n):
+        return ("look",)
+    return None
+
+
+def habits_due(book, plan, n):
+    """The brief's lines for what is due in chapter n; none for a book and learner that use none of it."""
+    out = []
+    dose = chapter_dose(book, plan, n)
+    if dose:
+        out.append({"reading": lambda: READING_LINE % (dose[1], n, n), "draw": lambda: DRAW_LINE,
+                    "look": lambda: LOOK_LINE}[dose[0]]() + " " + DOSE_END)
+    if words_line_due(book, plan, n):
+        out.append(WORDS_LINE % n)
+    return out
 
 # ---------------------------------------------------------------- progress
 
@@ -704,6 +887,31 @@ def chapter_state(book, ch, status):
     return ("written" if planned <= set(done) else "writing"), done, words
 
 
+def held_path():
+    return os.path.join(bf.private_dir(), "held.md")
+
+
+def held_blocks(book, n):
+    """Lines of private/held.md for chapter n of book: blocks marked danger= that an unattended run did not run."""
+    path = held_path()
+    if not os.path.exists(path):
+        return []
+    slug = os.path.basename(book.rstrip(os.sep))
+    return [l for l in bf.read_text(path).splitlines()
+            if l.startswith("- %s §%d." % (slug, n)) or l.startswith("- %s §%d " % (slug, n))]
+
+
+def chapter_hash(book, n):
+    path = bf.chapter_path(book, n)
+    return hashlib.sha1(bf.read_text(path).encode("utf-8")).hexdigest()[:16] if path else ""
+
+
+def review_stale(book, ch, status):
+    """True when chapter ch was marked reviewed and its file changed since (the hash taken at the mark)."""
+    entry = status.get("chapters", {}).get(str(ch.number), {})
+    return entry.get("state") == "reviewed" and bool(entry.get("hash")) and entry["hash"] != chapter_hash(book, ch.number)
+
+
 def cmd_status(book):
     """Print one row per chapter."""
     plan = need_plan(book)
@@ -714,6 +922,7 @@ def cmd_status(book):
         title = ch.title if len(ch.title) <= 40 else ch.title[:37] + "..."
         unrun = not_run(book, ch.number)
         state += ", %d not run" % unrun if unrun else ""
+        state += ", held" if held_blocks(book, ch.number) else ""
         path = bf.chapter_path(book, ch.number)
         facts = sum(fact_counts(bf.read_text(path).split("\n")).values()) if path else 0
         state += ", facts %d" % facts if facts else ""
@@ -864,6 +1073,7 @@ def cmd_mark(book, n, state, notes=None):
     entry.update(state=state, sections=done, planned=len(ch.sections), words=words)
     if state == "reviewed":
         record_facts(book, n, lines, entry)
+        entry["hash"] = chapter_hash(book, n)
     bf.write_status(book, status)
     if state == "reviewed":
         path = os.path.join(book, "REVIEW.md")
@@ -912,7 +1122,8 @@ def cmd_place(book, numbers):
 
 WORDS = {"lesson": 1500, "short": 500, "story": 400, "practice": 1200}   # estimated words a section
 STUDY = {"lesson": 5, "short": 5, "story": 0, "practice": 20}            # minutes of study besides reading
-TOKENS_A_WORD = 19
+TOKENS_A_WORD = 19       # the fallback; measured once private/cost.jsonl holds MEASURED_MIN writer chapters
+MEASURED_MIN = 3
 READ_RATE = 150       # words a minute, reading to learn
 WRITE_RATE = 1000     # words a minute, writing
 
@@ -967,12 +1178,32 @@ def earlier_in_chapter(plan, involved, want, written):
     return out
 
 
-def chapter_cost(secs, written):
+def tokens_a_word():
+    """(tokens a word, label): the median of private/cost.jsonl's writer lines with words > 0 when there are
+    MEASURED_MIN or more, else TOKENS_A_WORD, an estimate."""
+    import json
+    import statistics
+    path, rates = os.path.join(bf.private_dir(), "cost.jsonl"), []
+    for line in bf.read_text(path).splitlines() if os.path.exists(path) else []:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        toks = [rec.get(k) for k in ("tokens_in", "tokens_out") if isinstance(rec.get(k), (int, float))]
+        if isinstance(rec, dict) and rec.get("role") == "writer" and isinstance(rec.get("words"), (int, float)) \
+                and rec["words"] > 0 and toks:
+            rates.append(sum(toks) / rec["words"])
+    if len(rates) >= MEASURED_MIN:
+        return statistics.median(rates), "measured on %d chapters" % len(rates)
+    return TOKENS_A_WORD, "estimate"
+
+
+def chapter_cost(secs, written, rate=None):
     """(sections, words, study hours, writing minutes, writing tokens); writing counts only unwritten sections."""
     words = sum(WORDS[s.kind] for s in secs)
     left = sum(WORDS[s.kind] for s in secs if s.number not in written)
     study = (words / READ_RATE + sum(STUDY[s.kind] for s in secs)) / 60
-    return len(secs), words, study, left / WRITE_RATE, left * TOKENS_A_WORD
+    return len(secs), words, study, left / WRITE_RATE, left * (TOKENS_A_WORD if rate is None else rate)
 
 
 def cmd_cost(book, n=None):
@@ -982,19 +1213,19 @@ def cmd_cost(book, n=None):
     if None in chapters:
         print("chapter %d is not in the plan" % n)
         return 1
-    written = all_written(book, plan)
-    rows = [("%d" % c.number, c.title, chapter_cost(c.sections, written)) for c in chapters]
+    written, (rate, label) = all_written(book, plan), tokens_a_word()
+    rows = [("%d" % c.number, c.title, chapter_cost(c.sections, written, rate)) for c in chapters]
     if len(rows) > 23:          # keep it to 25 lines: the last chapters on one line
         rest = chapters[22:]
         rows = rows[:22] + [("%d-%d" % (rest[0].number, rest[-1].number), "(together)",
-                             chapter_cost([s for c in rest for s in c.sections], written))]
+                             chapter_cost([s for c in rest for s in c.sections], written, rate))]
     fmt = "%-5s %-32s %8s %8s %9s %9s %11s"
-    print(fmt % ("ch", "title", "sections", "words", "reading h", "write min", "tokens"))
+    print(fmt % ("ch", "title", "sections", "words", "reading h", "write min", "tokens") + " (%s)" % label)
     for num, title, (k, words, study, mins, toks) in rows:
         title = title if len(title) <= 32 else title[:29] + "..."
         print(fmt % (num, title, k, bf.fmt_int(words), "%.1f" % study, "%.0f" % mins, bf.fmt_int(int(toks))))
     if not n:
-        k, words, study, mins, toks = chapter_cost(plan.sections(), written)
+        k, words, study, mins, toks = chapter_cost(plan.sections(), written, rate)
         print(fmt % ("total", "(%d written: no writing cost)" % len(written) if written else "", k, bf.fmt_int(words),
                      "%.1f" % study, "%.0f" % mins, bf.fmt_int(int(toks))))
     return 0
@@ -1182,7 +1413,9 @@ def main(argv):
             sys.exit("usage: us_plan.py move BOOK N --to M")
         return cmd_move(book, int(argv[2]), int(argv[4]))
     if cmd == "check":
-        return cmd_check(book)
+        if argv[2:] not in ([], ["--orders"]):
+            sys.exit("usage: us_plan.py check BOOK [--orders]")
+        return cmd_check(book, argv[2:] == ["--orders"])
     if cmd == "brief":
         if len(argv) < 3 or not argv[2].isdigit():
             sys.exit("usage: us_plan.py brief BOOK N")

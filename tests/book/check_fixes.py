@@ -185,21 +185,7 @@ def working_files_and_empty_code_blocks():
     code, out = run(three("A plain sentence.", "```text\nfull\n```"), "1")
     check(not any("working file" in l or "empty code block" in l for l in out), out)
 
-# ---------------------------------------------------------------- suspects, index note
-
-
-@test
-def suspects_all_and_forward_excerpt():
-    many = "\n\n".join("Line %d always uses 4096 bytes and never fails." % k for k in range(60))
-    b = three(second="As §1.1 showed, and §1.3 will show, it works.\n\n" + many)
-    code, short = run(b, "1", "--suspects")
-    code2, every = run(b, "1", "--suspects", "--all")
-    check(code == 0 and code2 == 0 and "shown)" in short[-2] and "shown)" not in every[-2], (short[-2:], every[-2:]))
-    check(len(every) > len(short) > 2, (len(short), len(every)))
-    fwd = [l for l in every if "forward" in l.split(" ")[1]]
-    check(len(fwd) == 1 and fwd[0].split(" ", 2)[2].startswith("§1.3"), fwd)
-    code, out = run(b, "1", "--all")
-    check(code == 2 and "--suspects" in out[0], out)
+# ---------------------------------------------------------------- index note
 
 
 @test

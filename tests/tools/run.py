@@ -1,6 +1,6 @@
 """Tests for us_check.py, us_index.py, us_find.py and us_init.py: python3 tests/tools/run.py [-v]
 
--v also prints the real-book report (counts, timings, top messages, suspects of chapter 8).
+-v also prints the real-book report (counts, timings, top messages).
 """
 import json
 import os
@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRIPTS = os.path.join(ROOT, "scripts")
 FIXTURE = os.path.join(ROOT, "tests", "book", "fixture")
-REAL = os.path.dirname(os.environ.get("JOJO_CHAPTERS", "").rstrip("/"))   # optional
+REAL = os.path.dirname(os.environ.get("JOJO_CHAPTERS", "/nonexistent/book/chapters").rstrip("/"))   # optional
 TMP = tempfile.mkdtemp(prefix="us-tools-test-")
 os.chmod(TMP, 0o755)          # programs run as an ordinary user must reach their working folder
 os.environ["TMPDIR"] = tempfile.tempdir = TMP  # run folders go in TMP too, and leave with it
@@ -236,30 +236,6 @@ def check_new_words_explained_or_the_subject():
 
 
 @test
-def prose_pages_of_150_and_sessions_folded():
-    session = ("Line 4 does the work.\n\n<!-- code: id=hello-session -->\n```console\n$ printf 'one\\n\\ntwo\\nthree\\n'\n"
-               "$ true\n```\n\n" + "\n\n".join("Filler line %d." % k for k in range(200)))
-    b = book(lambda b: replace(b, 1, "Line 4 does the work.", session))
-    check(run("us_run.py", ch(b, 1))[0] == 0, "session ran")
-    code, out = run("us_check.py", b, "1", "--prose")
-    check(len(out) == 151 and out[-1].startswith("next: --from "), "a page is 150 lines: %d, %s" % (len(out), out[-1]))
-    fold = [l for l in out if "hello-session" in l]
-    check(fold and fold[0].endswith("[session id=hello-session: $ printf 'one\\n\\ntwo\\nthree\\n' ; $ true; "
-                                    "output 4 lines: \"one\" / \"two\"]"), fold)
-
-
-@test
-def prose_here_document_is_typed_not_output():
-    session = ("Line 4 does the work.\n\n<!-- code: id=note-session -->\n```console\n$ cat > note.txt <<'EOF'\n"
-               "first line\n> quoted\nEOF\n$ wc -l < note.txt\n```\n")
-    b = book(lambda b: replace(b, 1, "Line 4 does the work.", session))
-    check(run("us_run.py", ch(b, 1))[0] == 0, "session ran")
-    fold = [l for l in run("us_check.py", b, "1", "--prose")[1] if "note-session" in l]
-    check(fold and fold[0].endswith("[session id=note-session: $ cat > note.txt <<'EOF' … ; $ wc -l < note.txt; "
-                                    "output 1 line: \"2\"]"), fold)
-
-
-@test
 def check_simplified_note_and_resolves():
     box = "> **Simplified here.** A box can hold more; §2.2 gives the fuller truth.\n\n### The code"
     b = book(lambda b: replace(b, 1, "### The code", box))
@@ -382,95 +358,7 @@ def tokens_fail_on_a_broken_limit():
 def check_rejects_bad_usage():
     check(run("us_check.py", book(), "x")[0] == 2, "chapter must be a number")
     check(run("us_check.py", "--bogus")[0] == 2, "unknown option")
-    check(run("us_check.py", book(), "--suspects")[0] == 2, "suspects needs N")
-
-# ---------------------------------------------------------------- suspects
-
-
-CRAFTED = ("A `variable` always holds exactly one value, and it never forgets. "
-           "It takes 37 steps to finish. An int takes 4 bytes. §2.2 shows more.\n\n### The code")
-
-
-def crafted():
-    return book(lambda b: replace(b, 1, "### The code", CRAFTED, 2))
-
-
-CLEARING = "clear each line shown: true as written, or scoped to this system or machine, or fixed."
-
-
-def suspects(b, n):
-    """us_check.py --suspects, its closing line checked and dropped."""
-    code, out = run("us_check.py", b, n, "--suspects")
-    m = re.search(r"(\d+) lines(?: \((\d+) shown\))?;", out[-2]) if len(out) > 1 else None
-    unshown = int(m.group(1)) - int(m.group(2)) if m and m.group(2) else 0
-    want = CLEARING + (" The %d not shown rank lower: sample them only if time allows." % unshown if unshown else "")
-    check(out[-1] == want or last(out).endswith(": none"), out[-2:])
-    return code, out[:-1] if out[-1] == want else out
-
-
-@test
-def suspects_find_every_kind():
-    code, out = suspects(crafted(), "1")
-    check(code == 0, out)
-    kinds = Counter(k for l in out[:-1] for k in l.split()[1].split("+"))
-    for kind in ("sweeping", "number", "trace", "answer", "forward", "machine"):
-        check(kinds[kind] > 0, "no %s in:\n%s" % (kind, "\n".join(out)))
-    check(all(len(l.split(" ", 2)[2].split()) <= 12 for l in out[:-1] if l.split()[1] not in ("trace", "ref")), "excerpt over 12 words")
-    trace = [l for l in out[:-1] if " trace " in l]
-    check(len(trace) == 2 and all(re.search(r"lines \d+-\d+", l) for l in trace), trace)
-    summary = last(out)
-    check(summary.startswith("suspects fx ch 1:") and all(k in summary for k in ("answer", "ref", "trace", "number", "machine", "sweeping", "forward")), summary)
-    crafted_lines = [l for l in out[:-1] if "forward" in l.split()[1]]
-    check(len(crafted_lines) == 2 and all(set(l.split()[1].split("+")) == {"forward", "sweeping", "number", "machine"}
-                                          for l in crafted_lines), crafted_lines)
-
-
-@test
-def suspects_cap_and_order():
-    many = "\n\n".join("Rule %d: this always works, and never fails." % i for i in range(120))
-    b = book(lambda b: replace(b, 1, "### The code", many + "\n\n### The code", 1))
-    code, out = suspects(b, "1")
-    check(len(out) <= 39 and re.search(r"\(\d+ shown\)", last(out)), "%d lines, %s" % (len(out), last(out)))
-    kinds = Counter(min(l.split()[1].split("+"), key=["answer", "ref", "trace", "number", "machine", "sweeping", "forward"].index)
-                    for l in out[:-1])
-    check(kinds["number"] <= 14 and kinds["sweeping"] <= 6, kinds)
-    order = ["answer", "ref", "trace", "number", "machine", "sweeping", "forward"]
-    ranks = [min(order.index(k) for k in l.split()[1].split("+")) for l in out[:-1]]
-    check(ranks == sorted(ranks), "not most suspicious first: %s" % ranks)
-    check(out[0].split()[1].startswith("answer"), out[0])
-
-
-@test
-def suspects_skip_scene_answers_and_script_traces():
-    def edit(b):
-        replace(b, 1, "### The code", "This always works for `x`, and never fails.\n\n### The code", 1)
-        replace(b, 1, "### The picture\n", "### The picture\n\nIt always takes `x` and every 4 bytes.\n", 1)
-    code, out = suspects(book(edit), "1")
-    sweeping = [l for l in out[:-1] if "sweeping" in l.split()[1]]
-    check(any("always works" in l for l in sweeping), out)
-    check(not any("always takes" in l for l in sweeping), "sweeping in The picture: %s" % sweeping)
-    text = read(ch(book(), 1))
-    first = text.index("\n|")
-    traced = text[:first + 1] + "<!-- trace: id=x watch=\"y\" at=\"1\" -->\n" + text[first + 1:]
-    b = book(lambda b: write(ch(b, 1), traced))
-    code, out2 = suspects(b, "1")
-    check(len([l for l in out2 if " trace " in l]) == len([l for l in out if " trace " in l]) - 1, (out, out2))
-
-
-@test
-def suspects_ref_to_a_section_that_does_not_teach_the_term():
-    edit = lambda b: replace(b, 2, "### The code", "A string literal goes to `printf`, as in §2.1. "
-                             "A comparison gives 0 or 1 (§2.1).\n\n### The code", 2)
-    code, out = suspects(book(edit), "2")
-    refs = [l for l in out if l.split()[1].startswith("ref")]
-    check(len(refs) == 1 and refs[0].endswith("as in §2.1; 'string literal' is taught in §1.2"), out)
-    check(out.index(refs[0]) == 0 or out[out.index(refs[0]) - 1].split()[1].startswith(("answer", "ref")), out)
-
-
-@test
-def suspects_quiet_chapter():
-    code, out = suspects(book(), "2")
-    check(code == 0 and len(out) <= 81 and last(out).startswith("suspects fx ch 2"), out)
+    check(run("us_check.py", book(), "1", "--suspects")[0] == 2, "--suspects was removed: an unknown option")
 
 # ---------------------------------------------------------------- index
 
@@ -728,7 +616,7 @@ def timed(*args):
 
 @test
 def real_book():
-    if not REAL or not os.path.isdir(os.path.join(REAL, "chapters")):
+    if not os.path.isdir(os.path.join(REAL, "chapters")):
         print("skip  real_book: set JOJO_CHAPTERS to the chapters folder of a real book (the owner's C book) to run it")
         return
     b = os.path.join(TMP, "real", "jojoway")
@@ -750,9 +638,6 @@ def real_book():
     shapes = Counter(re.sub(r"'[^']*'", "'X'", re.sub(r"\d+", "N", re.sub(r"^(\w+) \S+ ", r"\1 ", re.sub(r"id=\S+|link to \S+|§[\d.]+(, §[\d.]+)*", "X", l))))
                      for l in out[:-1])
     REPORT.append("most common:\n" + "\n".join("  %4d  %s" % (n, s[:150]) for s, n in shapes.most_common(5)))
-    code, out, secs = timed("us_check.py", b, "8", "--suspects")
-    check(code == 0 and len(out) <= 81, len(out))
-    REPORT.append("suspects 8: %s  (%.1fs)\nfirst 15:\n%s" % (last(out), secs, "\n".join("  " + l for l in out[:15])))
     code, out, secs = timed("us_find.py", "dereference", "--book", b)
     REPORT.append("find dereference (%.2fs):\n%s" % (secs, "\n".join("  " + l for l in out)))
     check(code == 0 and out[0].startswith("jojoway 8.3 "), out)
@@ -762,7 +647,7 @@ def real_book():
 
 def main():
     """Run every test; print one line each and a total."""
-    passed = failed = 0
+    passed = failed = skipped = 0
     try:
         prepare()
     except Exception as exc:  # noqa: BLE001
@@ -772,6 +657,9 @@ def main():
     for fn in TESTS:
         try:
             fn()
+            if fn.__name__ == "real_book" and not os.path.isdir(os.path.join(REAL, "chapters")):   # said "skip"
+                skipped += 1
+                continue
             print("pass  " + fn.__name__)
             passed += 1
         except Exception as exc:  # noqa: BLE001
@@ -780,7 +668,7 @@ def main():
     if "-v" in sys.argv:
         print("\n".join(REPORT))
     shutil.rmtree(TMP, ignore_errors=True)
-    print("%d passed, %d failed" % (passed, failed))
+    print("%d passed, %d failed" % (passed, failed) + (", %d skipped" % skipped if skipped else ""))
     return 1 if failed else 0
 
 
