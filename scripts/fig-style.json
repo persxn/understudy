@@ -58,15 +58,15 @@
     "blue": "#1F4BFF"
   },
   "dark": {
-    "ground": "#2A2F36",
-    "box": "#343A42",
-    "ink": "#ECE9E2",
+    "ground": "#08090B",
+    "box": "#121417",
+    "ink": "#E8E5DE",
     "shadow": "#000000",
-    "soft": "#B9BFC7",
+    "soft": "#A7AEB7",
     "hot": "#F2D13A",
     "hot_ink": "#000000",
-    "muted": "#1D2126",
-    "band": "#2F343C",
+    "muted": "#0E1013",
+    "band": "#1D2025",
     "red": "#FF7B72",
     "blue": "#8EA6FF"
   }

@@ -2,11 +2,6 @@
 """Check books against rules/book-standard.md, and the product's own skills. Exit 1 on errors only.
 
     python3 scripts/us_check.py [BOOK [N]] [--tokens]     no BOOK: the skills and every book
-    python3 scripts/us_check.py BOOK N --suspects [--all]  the spots a reviewer must clear, for chapter N
-                                   (the top ones; --all: every one)
-    python3 scripts/us_check.py BOOK N --prose [--from LINE] [--lines K]
-                                   the chapter for the reviewer: numbered prose and tables, each program
-                                   with its output and each figure folded to one line; K lines (150) a call
     python3 scripts/us_check.py BOOK N --show ID           one program and its output, in full, with the
                                    lines of the file and of the program numbered
     python3 scripts/us_check.py BOOK N --risks             the review's reading list for chapter N: each
@@ -37,7 +32,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import us_bookfmt as bf  # noqa: E402
 from us_lib import ROOT, parse_front, tokens  # noqa: E402
-from us_run import POSIX_RE, command_spans, shown  # noqa: E402
+from us_run import POSIX_RE, shown  # noqa: E402
 
 errors, warnings = [], []          # filled by check_skills (product checks)
 
@@ -327,6 +322,7 @@ def check_chapter(bk, n, path, doc, rep):
     new_words(bk, n, path, rep)
     check_programs(bk, path, doc, rep)
     prose_timings(bk, path, doc, rep)
+    shelf_and_words(bk, n, path, doc, rep)
     portability(bk, path, doc, rep)
     screen_suggests(bk, n, path, rep)
     recall_questions(bk, path, doc, rep)
@@ -334,6 +330,7 @@ def check_chapter(bk, n, path, doc, rep):
         check_questions(bk, path, doc, rep)
     curriculum_words(bk, n, path, doc, rep)
     working_files(bk, path, doc, rep)
+    book_habits(bk, n, path, doc, rep)
 
 
 WORKING_FILES = re.compile(r"(?<![\w./-])(PLAN\.md|BOOK\.md|PRACTICES\.md|REVIEW\.md|STATUS\.json|FACTS\.md)(?![\w-])")
@@ -349,7 +346,8 @@ def working_files(bk, path, doc, rep):
                         "itself" % name)
     for start, end, _ in bf.collect_fences(scan(doc)[0]):
         if end == start + 1:
-            rep.add("FLAG", bk.rel(path, start), "empty code block: fill it or remove it")
+            rep.add("FLAG", bk.rel(path, start), "empty code block: fill it or remove it (under a program, write its output fence as "
+                    "```text right after the program's fence, then run python3 scripts/us_run.py on the chapter: it fills it)")
 
 
 def word_pattern(word):
@@ -630,6 +628,99 @@ def prose_timings(bk, path, doc, rep):
                     "order of magnitude" % said)
 
 
+CURRICULUM = []
+
+
+def shelf_and_words(bk, n, path, doc, rep):
+    """NOTEs only: the words due again in this chapter (us_plan.py brief) that it does not use, and none of its
+    questions carrying term=."""
+    if bk.plan.chapter(n) is None:
+        return
+    import us_plan
+    cur = None
+    if bk.plan.uses_curriculum():
+        if not CURRICULUM:
+            CURRICULUM.append(us_plan.curriculum())
+        cur = CURRICULUM[0] if CURRICULUM[0] is not None and CURRICULUM[0].words else None
+    due = us_plan.all_words_due(bk.path, bk.plan, n, cur)
+    text = "\n".join(doc.lines)
+    missing = [w["term"] for w in due if not re.search(r"(?i)(?<!\w)%s(?!\w)" % re.escape(w["term"]), text)]
+    if missing:
+        rep.add("NOTE", bk.rel(path), "words due again here and not used: %s (use each where it fits; never force "
+                "one)" % ", ".join(missing))
+    if due and not any(t.get("term") for sec in doc.sections for t in sec.qtags):
+        rep.add("NOTE", bk.rel(path), "words are due again here (%s) but no q tag carries term=: give one Check "
+                "yourself question term=\"...\"" % ", ".join(w["term"] for w in due))
+
+
+def book_habits(bk, n, path, doc, rep):
+    """The book's own shelf (LIBRARY.md) and words (WORDS.md) for chapter n, its read=, look= and type=draw tags,
+    and NOTEs for what is due (us_plan.py brief). Nothing for a book that uses none of them."""
+    import us_plan
+    tags = [(sec, t) for sec in doc.sections for t in sec.qtags]
+    entries, nones = bf.read_library(bk.path)
+    for e in entries:
+        if e["chapter"] not in (n, None):
+            continue
+        for msg in e["problems"]:
+            rep.add("ERROR", e["where"], "%s %s" % (e["id"], msg))
+        if e["chapter"] is None:
+            continue
+        reads = sum(1 for _, t in tags if t.get("read") == e["id"])
+        if reads < 2:
+            rep.add("ERROR", e["where"], "%s has %d question%s with read=\"%s\" in chapter %d; give it at least two (the "
+                    "questions are the reader's own work on the reading)" % (e["id"], reads, "" if reads == 1 else "s", e["id"], n))
+        if e["old"]:
+            rep.add("NOTE", e["where"], "%s was checked on %s, more than six months ago: open the link again" % (
+                e["id"], e["fields"]["checked"]))
+    for x in nones:
+        if x["problem"] and x["chapter"] in (n, None):
+            rep.add("ERROR", "LIBRARY.md:%d" % x["line"], x["problem"])
+    ids = {e["id"] for e in entries}
+    for sec, t in tags:
+        if "read" in t and t["read"] not in ids:
+            rep.add("ERROR", bk.rel(path, t["line"]), "%s q tag has read=\"%s\", which LIBRARY.md has no entry for: write "
+                    "the entry (### %s) or fix the id" % (sec.number, t["read"], t["read"]))
+        if t["type"] == bf.Q_DRAW:
+            later = [u["line"] for u in sec.qtags if u["line"] > t["line"]]
+            end = min(later) if later else sec.end
+            if not any(t["line"] < cl["line"] < end and CHECKLIST_ITEMS[0] <= len(cl["items"]) <= CHECKLIST_ITEMS[1]
+                       for cl in sec.checklists):
+                rep.add("ERROR", bk.rel(path, t["line"]), "%s a type=draw task needs a finish line: put `<!-- checklist: "
+                        "id=NAME -->` and 3 to 10 yes/no tests under the task, before its answer" % sec.number)
+    for w in bf.read_book_words(bk.path):
+        if w["section"] is None:
+            rep.add("ERROR", w["where"], "%s at: '%s'; write the section that teaches it, such as at: 3.2" % (
+                w["term"], w["fields"].get("at", "")))
+            continue
+        if w["chapter"] != n:
+            continue
+        missing = [k for k in ("means", "said") if not w["fields"].get(k)]
+        if missing or w["bad"]:
+            rep.add("ERROR", w["where"], "%s: %s" % (w["term"], "; ".join(w["bad"] + (["has no %s" % ", ".join(missing)]
+                                                                                   if missing else []))))
+        if bk.plan.section(w["section"]) is None:
+            rep.add("ERROR", w["where"], "%s at: %s names a section PLAN.md does not have" % (w["term"], w["section"]))
+            continue
+        sec = next((x for x in doc.sections if x.number == w["section"]), None)
+        if sec and not re.search(word_pattern(w["term"]), "\n".join(doc.lines[sec.line - 1:sec.end]).lower()):
+            rep.add("NOTE", w["where"], "%s does not occur in %s, the section its at: names" % (w["term"], w["section"]))
+    dose = us_plan.chapter_dose(bk.path, bk.plan, n) or ("",)
+    start = dose[1] if dose[0] == "reading" else None
+    if start is not None:
+        rep.add("NOTE", bk.rel(path), "an outside reading is due (chapters %d to %d) and chapter %d has no classic, case "
+                "or incident entry in LIBRARY.md and no - none: %d line (us_plan.py brief)" % (start, n, n, n))
+    practice = [(sec, t) for sec, t in tags if (lambda p: p is not None and plan_kind(p) == "practice")(
+        bk.plan.section(sec.number))]
+    has_practice = any(bk.plan.section(sec.number) and plan_kind(bk.plan.section(sec.number)) == "practice"
+                       for sec in doc.sections)
+    if has_practice and dose[0] == "look" and not any("look" in t for _, t in practice):
+        rep.add("NOTE", bk.rel(path), "no find-it-yourself task: tag one practice task look=\"where they find it\" "
+                "(us_plan.py brief)")
+    if has_practice and dose[0] == "draw" and not any(t["type"] == bf.Q_DRAW for _, t in practice):
+        rep.add("NOTE", bk.rel(path), "no draw-it-by-hand task: give the practice one task type=draw (us_plan.py brief)")
+
+
 def has_sheet(bk):
     """True for a book with a BOOK.md: planned with stage 2, so its questions carry q tags."""
     return os.path.exists(os.path.join(bk.path, "BOOK.md"))
@@ -671,7 +762,7 @@ def check_questions(bk, path, doc, rep):
             elif bf.section_key(first.number) > bf.section_key(sec.number):
                 rep.add("ERROR", where, "%s q tag names idea '%s', which is taught later (in %s): use an idea "
                         "taught at or before %s" % (sec.number, idea, first.number, sec.number))
-            if tag["type"] not in bf.Q_TYPES:
+            if tag["type"] not in bf.Q_TYPES + (bf.Q_DRAW,):
                 rep.add("ERROR", where, "%s q tag has type '%s'; types: %s (a find-the-fault question is type=fix)"
                         % (sec.number, tag["type"], ", ".join(bf.Q_TYPES)))
         types = [t["type"] for t in sec.qtags if t["question"]]
@@ -1565,236 +1656,7 @@ def digest(bk, start=None, end=None):
                               plural(words, "word")))
     return 0
 
-# ---------------------------------------------------------------- suspects
-
-SWEEP = {"impossible": 15, "guaranteed": 15, "never": 12, "always": 12, "cannot": 10, "none": 8,
-         "must": 6, "exactly": 8, "every": 4, "all": 3, "only": 4}
-SWEEP_RE = re.compile(r"\b(%s)\b" % "|".join(SWEEP), re.I)
-UNIT = r"(?:bytes?|bits?|KB|MB|GB|TB|KiB|MiB|GiB|kB|ms|ns|µs|seconds?|milliseconds?|nanoseconds?|Hz|MHz|GHz)"
-NUM_RE = re.compile(r"(?<![\w.§-])(\d[\d,]*(?:\.\d+)?)(\s?%s\b|-bit\b|%%)?" % UNIT)
-SKIP_NUM = re.compile(r"(?:§|\b(?:line|lines|step|steps|exercise|question|figure|chapter|section|part|level|beat)s?\s+"
-                      r"|\blines?\s+\d+\s*(?:to|and|-|–)\s*)$", re.I)
-MACHINE_RE = re.compile(r"\b\d+\s?(?:bytes?|bits?|-bit|KB|MB|GB|KiB|MiB|GiB)\b|\b0x[0-9a-f]{4,}\b"
-                        r"|\baddress(?:es)?\s+(?:is\s+|of\s+\S+\s+is\s+)?\d{3,}|sizeof\s*\(?[\w *]*\)?\s+(?:is|gives|returns|==?)\s+\d+"
-                        r"|\b\d+(?:\.\d+)?\s?(?:ms|ns|µs|seconds?|milliseconds?|nanoseconds?|GHz|MHz)\b", re.I)
-HERE_RE = re.compile(r"on (?:this|your|my|a typical|most|the test|a) (?:machine|computer|system|laptop)|made-up|imagin|pretend"
-                     r"|suppose|for example|typical", re.I)
-PRINTS_RE = re.compile(r"\b(?:prints?|printed|outputs?|displays?|shows on the screen)\b", re.I)
-RISK = ["answer", "ref", "trace", "number", "machine", "sweeping", "forward"]      # most risky first
-CAP = {"answer": 10, "ref": 8, "trace": 16, "number": 14, "machine": 6, "sweeping": 4, "forward": 2}
-SHOWN = 38                                    # with the two closing lines, never more than 40 lines
-CLEARING = "clear each line shown: true as written, or scoped to this system or machine, or fixed."
-UNSHOWN = " The %d not shown rank lower: sample them only if time allows."
-CLAIMLESS = ("The question", "The picture", "Remember")   # beats that set a scene, not claims about code
-
-
-def suspects(bk, n, every=False):
-    """Print the reviewer's list for chapter n: line, kind, excerpt; most suspicious first (every: no cap)."""
-    if n not in bk.docs:
-        print("chapter %d is not written" % n)
-        return 1
-    path, doc = bk.docs[n]
-    found = {}                          # line -> [kinds, excerpt]
-
-    def hit(line, kind, excerpt):
-        entry = found.setdefault(line, [[], excerpt])
-        if kind not in entry[0]:
-            entry[0].append(kind)
-    scanned, markers = bf.scan_lines(doc.lines)
-    kinds = {ln: kind for ln, kind, _ in scanned}
-    terms = [w for s, _, _, _ in bk.written() for t in s.teaches for w in t.words or [bf.humanise(t.id)]
-             if not re.fullmatch(r"[a-z]+", w)]    # everyday words are no sign of a claim about code
-    taught_in = {}                                 # term (lower case) -> first section teaching it
-    for s, _, _, _ in bk.written():
-        for t in s.teaches:
-            for w in t.words or [bf.humanise(t.id)]:
-                taught_in.setdefault(w.lower(), s.number)
-    terms = re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(map(re.escape, sorted(set(terms), key=len, reverse=True))),
-                       re.I) if terms else None
-    for sec in doc.sections:
-        sec_suspects(bk, doc, sec, scanned, kinds, markers, hit, terms)
-        ref_suspects(bk, doc, sec, hit, terms, taught_in)
-    counts = {k: sum(1 for ks, _ in found.values() if k in ks) for k in RISK}
-    digits = lambda ln: max([len(x) for x in re.findall(r"\d+", doc.lines[ln - 1])] + [0])
-    ranked = sorted(found.items(), key=lambda kv: (min(RISK.index(k) for k in kv[1][0]), -digits(kv[0]),
-                                                  -len(kv[1][0]), kv[0]))   # in a kind: longer numbers, more signs
-    shown, per = [], {k: 0 for k in RISK}
-    for line, (ks, excerpt) in ranked:
-        first = min(ks, key=RISK.index)
-        if every or (per[first] < CAP[first] and len(shown) < SHOWN):
-            per[first] += 1
-            shown.append("%d %s %s" % (line, "+".join(sorted(ks, key=RISK.index)), excerpt))
-    print("\n".join(shown + ["suspects %s ch %d: %d lines%s; %s" % (
-        bk.name, n, len(found), " (%d shown)" % len(shown) if len(shown) < len(found) else "",
-        ", ".join("%s %d" % (k, counts[k]) for k in RISK)),
-        CLEARING + (UNSHOWN % (len(found) - len(shown)) if len(shown) < len(found) else "")] if found else ["suspects %s ch %d: none" % (bk.name, n)]))
-    return 0
-
-
-def excerpt(text, at=0, size=12):
-    """At most `size` words of text around offset `at`, markup stripped."""
-    words = text[:at].split()[-3:] + text[at:].split()
-    out = re.sub(r"[*_`]|<[^>]+>", "", " ".join(words[:size])).strip()
-    return out
-
-
-def sec_suspects(bk, doc, sec, scanned, kinds, markers, hit, terms=None):
-    """Find every kind of suspect in one section."""
-    lines = doc.lines
-    traced = {mk.end + 1 for mk in markers if mk.kind == "trace"}     # tables a script made from a real run
-    scene = [r for r in (bf.beat_range(doc, sec, b) for b in CLAIMLESS) if r]
-    psec = bk.plan.section(sec.number) if bk.plan else None
-    practice = bool(psec and psec.kind == "practice")
-    body = [(ln, kind, text) for ln, kind, text in scanned if sec.line < ln <= sec.end]
-    evidence = set()
-    for ln, kind, text in body:
-        if kind == "code" or (kind == "prose" and text.lstrip().startswith("|")):
-            evidence |= set(re.findall(r"\d[\d,]*(?:\.\d+)?", text.replace(",", "")))
-    trace = bf.beat_range(doc, sec, "The trace")
-    if trace:
-        start = None
-        for ln in range(trace[0], trace[1] + 2):
-            row = ln <= trace[1] and kinds.get(ln) == "prose" and lines[ln - 1].lstrip().startswith("|")
-            if row and start is None:
-                start = ln
-            elif not row and start is not None and start in traced:
-                start = None
-            elif not row and start is not None:
-                hit(start, "trace", "lines %d-%d: %s" % (start, ln - 1, excerpt(lines[start - 1], 0, 10)))
-                start = None
-    for ref, ln in sec.refs:
-        if bf.section_key(ref) > bf.section_key(sec.number):
-            text = lines[ln - 1]
-            at = next((m.start() for m in bf.REF_RE.finditer(text) if "%d.%d" % tuple(map(int, m.groups())) == ref), 0)
-            hit(ln, "forward", excerpt(text[at:]))               # from this reference, not an earlier one on the line
-    answer_suspects(doc, sec, markers, hit)
-    in_details = 0
-    for idx, (ln, kind, text) in enumerate(body):
-        in_details += lines[ln - 1].count("<details>") - lines[ln - 1].count("</details>")
-        if kind != "prose" or not text.strip() or text.lstrip().startswith(("#", "|", "![")):
-            continue
-        if not in_details and (practice or 0 < sec.check_line < ln):
-            continue                                          # a question sets up a case; it claims nothing
-        prose = re.sub(r"`[^`]*`", lambda m: " " * len(m.group(0)), text)
-        for sent in re.finditer(r"[^.!?]+[.!?]?", prose) if not in_details and not any(
-                a <= ln <= b for a, b in scene) else []:
-            found = list(SWEEP_RE.finditer(sent.group(0)))
-            raw = text[sent.start():sent.end()]
-            if found and ("`" in raw or re.search(r"\d", raw) or (terms and terms.search(raw))):
-                strongest = max(found, key=lambda m: SWEEP[m.group(1).lower()])
-                hit(ln, "sweeping", excerpt(text, sent.start() + strongest.start()))
-        near = " ".join(lines[max(0, ln - 2):ln + 1])
-        for m in NUM_RE.finditer(prose):
-            value, unit = m.group(1).replace(",", ""), m.group(2)
-            if SKIP_NUM.search(prose[:m.start()]) or re.match(r"^\d+\.\d+$", value) and "§" in prose[max(0, m.start() - 2):m.start()]:
-                continue
-            if re.match(r"^\s*\d+\.\s", prose) and m.start() == len(prose) - len(prose.lstrip()):
-                continue                                      # a numbered list item
-            if (len(value.replace(".", "")) >= 2 or unit) and value not in evidence:
-                hit(ln, "number", excerpt(text, m.start()))
-                break
-        if MACHINE_RE.search(prose) and not HERE_RE.search(near):
-            hit(ln, "machine", excerpt(text, MACHINE_RE.search(prose).start()))
-
-
-def ref_suspects(bk, doc, sec, hit, terms, taught_in):
-    """A sentence naming earlier-taught terms beside a § reference to an earlier section that teaches
-    none of them: the reference may point at the wrong section."""
-    teaches = {s.number for s, _, _, _ in bk.written() if s.teaches}
-    here = bf.section_key(sec.number)
-    for ln, text in prose_lines(doc, sec) if terms else []:
-        for sent in re.split(r"(?<=[.!?])\s+", text):
-            refs = {"%d.%d" % (int(a), int(b)) for a, b in bf.REF_RE.findall(sent)}
-            refs = {r for r in refs if bf.section_key(r) < here and r in teaches}
-            used = {m.group(0).lower(): taught_in.get(m.group(0).lower()) for m in terms.finditer(sent)}
-            used = {w: s for w, s in used.items() if s and bf.section_key(s) < here}
-            if refs and used and not refs & set(used.values()):
-                w, s = sorted(used.items())[0]
-                hit(ln, "ref", "%s; '%s' is taught in §%s" % (excerpt(sent, 0, 10).rstrip(".,;:"), w, s))
-
-
-def answer_suspects(doc, sec, markers, hit):
-    """Answers that say what a program prints with no run program in the question or the answer."""
-    lines = doc.lines
-    run_lines = [mk.start for mk in markers if mk.kind == "code" and sec.line < mk.start <= sec.end
-                 and bf.parse_attrs(mk.body).get("mode", "run") in ("run", "warns")]
-    start_q = sec.check_line or (sec.line if any(s for s in [sec.details]) else 0)
-    if not start_q:
-        return
-    prev, open_at = start_q, None
-    for ln in range(start_q, sec.end + 1):
-        text = lines[ln - 1]
-        if "<details>" in text:
-            open_at = ln
-        elif "</details>" in text and open_at:
-            answer = " ".join(lines[open_at:ln - 1])
-            backed = any(prev <= r <= ln for r in run_lines)
-            m = PRINTS_RE.search(re.sub(r"<[^>]+>", "", answer))
-            if m and not backed:
-                first = next((i for i in range(open_at, ln) if PRINTS_RE.search(lines[i - 1])), open_at)
-                hit(first, "answer", excerpt(lines[first - 1], PRINTS_RE.search(lines[first - 1]).start()))
-            prev, open_at = ln, None
-
-# ---------------------------------------------------------------- prose view for the reviewer
-
-
-def folds(doc):
-    """Map first line -> (last line, one-line summary) for each program (with its output) and figure."""
-    out = {}
-    for sec in doc.sections:
-        for c in sec.code:
-            if not c.fence:
-                continue
-            body = doc.lines[c.fence[0]:c.fence[1] - 1]
-            what = "fragment" if c.mode == "fragment" else "program"
-            text = "%s id=%s: %s, %s" % (what, c.id, c.lang or "untagged", plural(len(body), "line"))
-            if c.lang == "console":           # a session: its commands, and the first of what they print
-                starts = dict(command_spans(body))   # a here-document's lines belong to its command
-                inside = {i for a, b in starts.items() for i in range(a, b + 1)}
-                cmds = [l + (" …" if starts.get(i, i) > i else "") for i, l in enumerate(body)
-                        if i in starts or (i not in inside and l.startswith("> "))]
-                got = [l for i, l in enumerate(body) if i not in inside and not l.startswith("> ")]
-                text = "session id=%s: %s; %s" % (c.id, " ; ".join(cmds), "output %s: %s" % (plural(len(got), "line"), " / ".join(
-                    '"%s"' % (l if len(l) <= 40 else l[:40] + "…") for l in [x for x in got if x.strip()][:2])) if got else "no output")
-                out[c.line] = (c.fence[1], "[%s]" % text)
-                continue
-            if what == "program":
-                text += "; " + {"run": "ran", "compile": "compiled"}.get(c.mode, c.mode)
-            if c.output:
-                got = doc.lines[c.output[0]:c.output[1] - 1]
-                shown = " / ".join('"%s"' % (l if len(l) <= 40 else l[:40] + "…") for l in got[:2])
-                text += "; output %s: %s" % (plural(len(got), "line"), shown) if got else "; no output"
-            elif what == "program" and c.mode in ("run", "warns", "error") and "answer" not in c.attrs:
-                text += "; no output"
-            out[c.line] = ((c.output or c.fence)[1], "[%s]" % text)
-        for f in sec.figures:
-            end, alt = f.span[1], ""
-            nxt = next((i for i in range(end, min(end + 3, len(doc.lines))) if doc.lines[i].strip()), None)
-            m = re.match(r"^!\[(.*)\]\([^)]*\)\s*$", doc.lines[nxt]) if nxt is not None else None
-            if m:
-                end, alt = nxt + 1, m.group(1)
-            out[f.span[0]] = (end, "[figure id=%s: %s]" % (f.id, alt or "no image yet"))
-    return out
-
-
-def prose(bk, n, start=1, k=150):
-    """Print chapter n for the reviewer: prose and tables numbered, programs and figures folded to a line."""
-    if n not in bk.docs:
-        print("chapter %d is not written" % n)
-        return 1
-    doc = bk.docs[n][1]
-    fold, ln, shown = folds(doc), 1, 0
-    while ln <= len(doc.lines):
-        end, text = fold.get(ln, (ln, doc.lines[ln - 1]))
-        if end >= start and text.strip():
-            if shown == k:
-                print("next: --from %d" % ln)
-                return 0
-            print("%s  %s" % (ln if end == ln else "%d-%d" % (ln, end), text))
-            shown += 1
-        ln = end + 1
-    print("end of chapter")
-    return 0
+# ---------------------------------------------------------------- one program for the reviewer
 
 
 def show(bk, n, ident):
@@ -1873,7 +1735,7 @@ def main(argv):
             return 2
         return learn(*rest, book=book)
     values = {}
-    for name in ("--from", "--lines", "--show", "--to", "--stale"):
+    for name in ("--from", "--show", "--to", "--stale"):
         if name in argv:
             i = argv.index(name)
             if i + 1 == len(argv) or (name != "--show" and not argv[i + 1].isdigit()):
@@ -1882,16 +1744,13 @@ def main(argv):
             values[name] = argv[i + 1]
             argv = argv[:i] + argv[i + 2:]
     flags = {a for a in argv if a.startswith("--")}
-    unknown = flags - {"--tokens", "--suspects", "--prose", "--all", "--risks", "--facts", "--digest"}
+    unknown = flags - {"--tokens", "--risks", "--facts", "--digest"}
     if unknown:
-        print("unknown option %s; use --risks, --suspects [--all], --prose, --show, --facts, --digest, --mistakes, "
-              "--learn or --tokens" % ", ".join(sorted(unknown)))
+        print("unknown option %s; use --risks, --show, --facts, --digest, --mistakes, --learn or --tokens"
+              % ", ".join(sorted(unknown)))
         return 2
     if "--stale" in values and "--facts" not in flags:
         print("--stale goes with --facts: us_check.py BOOK [N] --facts --stale MONTHS")
-        return 2
-    if "--all" in flags and "--suspects" not in flags:
-        print("--all goes with --suspects: us_check.py BOOK N --suspects --all")
         return 2
     args = [a for a in argv if not a.startswith("--")]
     only = None
@@ -1911,24 +1770,16 @@ def main(argv):
             print("usage: us_check.py BOOK --digest [--from A] [--to B]")
             return 2
         return digest(Book(bf.resolve_book(args[0])), int(values.get("--from", 0)) or None, int(values.get("--to", 0)) or None)
-    if "--suspects" in flags:
-        if not args or only is None:
-            print("usage: us_check.py BOOK N --suspects [--all]")
-            return 2
-        return suspects(Book(bf.resolve_book(args[0])), only, "--all" in flags)
     if "--risks" in flags:
         if not args or only is None:
             print("usage: us_check.py BOOK N --risks")
             return 2
         return risks(Book(bf.resolve_book(args[0])), only)
-    if "--prose" in flags or "--show" in values:
+    if "--show" in values:
         if not args or only is None:
-            print("usage: us_check.py BOOK N --prose [--from LINE] [--lines K] | --show ID")
+            print("usage: us_check.py BOOK N --show ID")
             return 2
-        bk = Book(bf.resolve_book(args[0]))
-        if "--show" in values:
-            return show(bk, only, values["--show"])
-        return prose(bk, only, int(values.get("--from", 1)), int(values.get("--lines", 150)))
+        return show(Book(bf.resolve_book(args[0])), only, values["--show"])
     rep = Report()
     if not args:
         sizes = check_skills()

@@ -521,7 +521,7 @@ def t_code(browser, base, shelf):
 
 
 # ---------------------------------------------------------------- 8. hidden answers
-@check('8. Check yourself: an answer is not in the page until its card is turned; keyboard-operable; never shown by search or print unless opened')
+@check('8. Check yourself: an answer is not in the page until its card is turned; keyboard-operable; never shown by search; printed open and labelled')
 def t_answers(browser, base, shelf):
     page = new_page(browser, base, 'long-read-1-3')
     reading(page, 'long-read-1-3')
@@ -555,15 +555,20 @@ def t_answers(browser, base, shelf):
     page.wait_for_timeout(300)
     assert page.locator('.r-hit').count() == 0 and 'Nothing on your shelf' in page.text_content('#results')
     page.press('#q', 'Escape')
-    # print: the whole chapter is laid out; only the card that is open shows its answer
+    # print: the whole chapter is laid out, every answer printed open and labelled, and nothing is marked as turned over by it
     page.emulate_media(media='print')
+    seen = page.evaluate('JSON.stringify(__us.PR.answers)')
     page.evaluate('__us.beforePrint()')
     page.wait_for_timeout(200)
     printed = page.evaluate('document.getElementById("article").innerText')
-    assert 'zebra-3-2' in printed and 'zebra-3-1' not in printed and 'zebra-3-3' not in printed and 'zebra-1-1' not in printed and 'zebra-16-3' not in printed
+    assert all(f'zebra-{s}-{c}' in printed for s in (1, 3, 16) for c in (1, 2, 3)), 'print should hold every answer'
+    assert printed.count('answer, printed open') >= 48 and page.evaluate("document.querySelectorAll('.pbook details.card:not([open])').length") == 0
     assert 'Lesson 16 of the long chapter' in printed, 'print should hold the whole chapter'
     page.evaluate('__us.afterPrint()')
     page.emulate_media(media='screen')
+    page.wait_for_timeout(100)
+    assert page.evaluate('JSON.stringify(__us.PR.answers)') == seen, 'printing turned answers over'
+    assert 'zebra-3-1' not in body() and 'zebra-3-2' in body(), 'after printing the page is as it was'
     # a practice section lists its exercises; a turned answer fills its square; a program inside an answer is dressed like any other
     page.evaluate("__us.go('first-steps-c-1-4')")
     reading(page, 'first-steps-c-1-4')
@@ -585,7 +590,7 @@ def t_answers(browser, base, shelf):
         page.wait_for_selector('.prose .card-body .code.prog .hljs-keyword')
         assert page.locator('.prose .card-body .code.prog button.copy').count() == 1 and page.locator('.prose .card-body .ln').count() == 1
     page.context.close()
-    return f'3 cards; keyboard and pointer; search and print keep them hidden; {n} exercises listed'
+    return f'3 cards; keyboard and pointer; search keeps them hidden, print shows them all open; {n} exercises listed'
 
 
 # ---------------------------------------------------------------- 9. figures
@@ -1331,6 +1336,53 @@ def t_script(browser, base, shelf):
     return f'two books served at {addr}'
 
 
+# ---------------------------------------------------------------- 19b. nothing hidden is served
+@check('19b. us_reader.py --serve never serves a path through .git nor a file whose name starts with a dot (404); the book is served')
+def t_hidden(browser, base, shelf):
+    home = make_shelf(books=(), index=False)
+    proc = None
+    try:
+        shutil.copytree(os.path.join(ROOT, 'scripts'), os.path.join(home, 'scripts'), ignore=shutil.ignore_patterns('__pycache__'))
+        os.makedirs(os.path.join(home, 'reader'))
+        shutil.copy(HTML, os.path.join(home, 'reader', 'index.html'))
+        shutil.copy(os.path.join(ROOT, 'understudy.yaml'), home)
+        book = os.path.join(home, 'book')
+        shutil.copytree(os.path.join(shelf, 'long-read'), os.path.join(book, 'long-read'))
+        os.makedirs(os.path.join(book, '.git', 'objects'))
+        for path in ('.git/config', '.git/objects/x', '.env', 'long-read/.secret', 'long-read/.git/HEAD'):
+            os.makedirs(os.path.dirname(os.path.join(book, path)), exist_ok=True)
+            with open(os.path.join(book, path), 'w', encoding='utf-8') as f:
+                f.write('private\n')
+        env = dict(os.environ, PYTHONUNBUFFERED='1')
+        env.pop('UNDERSTUDY_PRIVATE', None)
+        proc = subprocess.Popen([sys.executable, os.path.join(home, 'scripts', 'us_reader.py'), '--serve'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        SERVERS.append(proc)
+        addr = None
+        for _ in range(40):
+            m = re.search(r'open (http://localhost:\d+)', proc.stdout.readline())
+            if m:
+                addr = m.group(1).replace('localhost', '127.0.0.1')
+                break
+        assert addr, 'us_reader.py --serve did not print an address'
+
+        def status(path):
+            try:
+                with urllib.request.urlopen(addr + path, timeout=10) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+        hidden = ['/.git/config', '/.git/', '/.git', '/.GIT/config', '/%2egit/config', '/.git/objects/x', '/.env', '/.nojekyll',
+                  '/long-read/.secret', '/long-read/.git/HEAD', '/long-read/../.env', '/.git/../.env']
+        got = {p: status(p) for p in hidden}
+        assert all(c == 404 for c in got.values()), got
+        assert status('/index.html') == 200 and status('/manifest.json') == 200, 'the book itself is not served'
+    finally:
+        if proc:
+            proc.terminate()
+        shutil.rmtree(home, ignore_errors=True)
+    return f'{len(hidden)} hidden paths answered 404'
+
+
 # ---------------------------------------------------------------- 20. budgets
 @check('20. budgets on this machine: index.html under 450 KB; the map of the 11-chapter book paints in under a second; a 30,000-word chapter opens and scrolls smoothly')
 def t_budget(browser, base, shelf):
@@ -1716,7 +1768,7 @@ def t_console(browser, base, shelf):
 
 
 CHECKS = [t_tree, t_graph, t_detail, t_shelves, t_routes, t_text, t_code, t_answers, t_figures, t_search, t_progress,
-          t_file, t_contrast, t_matrix, t_keyboard, t_motion, t_print, t_offline, t_script, t_budget, t_odd, t_unrun, t_wrap, t_console]
+          t_file, t_contrast, t_matrix, t_keyboard, t_motion, t_print, t_offline, t_script, t_hidden, t_budget, t_odd, t_unrun, t_wrap, t_console]
 
 
 # ---------------------------------------------------------------- screenshots

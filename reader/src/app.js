@@ -212,7 +212,7 @@ function setTheme(t, save) {
   const next = t === 'dark' ? 'light' : 'dark';
   $('#theme-btn').setAttribute('aria-label', `Switch to ${next} theme`);
   $('#theme-tl').textContent = next === 'dark' ? 'Dark theme' : 'Light theme';
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'dark' ? '#2A2F36' : '#E4E9ED');
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'dark' ? '#08090B' : '#E4E9ED');
   themeFigures(t);
   if (save) store.set('theme', t);
 }
@@ -379,4 +379,4 @@ applyBand();
 })();
 
 // a small, read-only handle for the tests
-window.__us = { S, G, GL, R, SR, M, get PR() { return PR; }, buildShelf, layoutShelf, layoutBook, ancestorsOf, descendantsOf, learningPath, wrapText, splitChapter, search, select, fitAll, boxOf, camera, LABEL_K, progressText, mergeProgress, beforePrint, afterPrint, go };
+window.__us = { S, G, GL, R, SR, M, get PR() { return PR; }, buildShelf, layoutShelf, layoutBook, ancestorsOf, descendantsOf, learningPath, wrapText, splitChapter, search, select, fitAll, boxOf, camera, LABEL_K, progressText, mergeProgress, beforePrint, afterPrint, preparePrint, go };

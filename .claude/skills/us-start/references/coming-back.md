@@ -5,7 +5,7 @@ Read when a learner returns after a break of more than a few days, or says they 
 ## Order of the first reply
 
 1. Run `python3 scripts/us_resume.py`, read `private/RESUME.md`, run `python3 scripts/us_practice.py --stats`. Trust the files over your memory of earlier sessions and over `now.md` if they disagree.
-2. Two lines: where they stopped and what is next. Name the section (`§N.M`), not "the next topic".
+2. Two lines: where they stopped and what is next. Name the section (`§N.M`), not "the next topic". If `RESUME.md` has a "To play alongside chapter N" line, pass it on in one line as an offer, not a task.
 3. Weak spots first, then sections practised offline. Offer one quick spoken check on each practised section (one question in their words, one new case), not a full test: they earned it, and a full test after a break feels like punishment.
 4. Stop and wait. The learner chooses.
 

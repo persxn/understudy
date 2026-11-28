@@ -20,5 +20,6 @@ Read the guide (`rules/writers-guide.md`), the book's `BOOK.md` and `PRACTICES.m
 | `depth.md` | the check calls a lesson too short, or a section reads like a list of facts: the four usual gaps and what to add |
 | `exercises.md` | writing Check yourself questions or practice tasks; setting the chapter project for the book's kind |
 | `risk.md` | unsure whether a passage gets a `<!-- risk: why -->` note |
+| `outside.md` | the brief says an outside reading is due: finding one original source (a classic, a case study, an outage report), its `LIBRARY.md` entry, and the questions that go in the practice |
 | `checklist.md` | the chapter is written and checked; before adding the `BOOK.md` line and handing to review |
 | `../assets/chapter-start.md` | starting a new chapter file: copy it, fill the numbers and titles from PLAN.md, keep the fence language of the book's `run:`; `us_index.py` fills the contents block |

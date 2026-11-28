@@ -6,7 +6,8 @@
 Measures the system, memory, free disk, Python and git; with BOOK also looks for the build and run tools of
 its `run:` language (the LANGS of us_run.py), runs every `check:` command of its PLAN.md (60 s each, as the
 user sessions run as) and, for `state: docker`, checks the client, the service, this user's right to use it
-and one tiny test download. Each problem is one `- blocked:` line with its cure.
+and one tiny test download. One line says whether the sandbox is on in the settings the autopilot's
+assistant will use (not stored). Each problem is one `- blocked:` line with its cure.
 Writes the result to <private>/machine.md (the "Told by the learner" part is kept) and reuses it for the rest of
 the day unless --again. Exit 0 = fine, 1 = something blocks, 2 = bad arguments.
 """
@@ -157,6 +158,18 @@ def language_lines(book):
         run, t, t + (": sudo apt install " + PACKAGES[t] if t in PACKAGES else "")) for t in missing]
 
 
+SANDBOX_HEAD = "For unattended runs only (us_autopilot.py); nothing here blocks an ordinary session:"
+
+
+def sandbox():
+    """One line: is the sandbox on in the settings the autopilot's assistant will use (us_autopilot.py)?"""
+    try:
+        import us_autopilot
+        return SANDBOX_HEAD + "\n- " + us_autopilot.sandbox_line(us_autopilot.templates()["writer"])
+    except Exception as exc:  # noqa: BLE001
+        return SANDBOX_HEAD + "\n- sandbox: could not be checked (%s)" % exc
+
+
 def measure(book, pw):
     """All lines of the Measured part and how many are blocked."""
     lines, blocked = system_lines()
@@ -206,6 +219,7 @@ def main(argv):
         lines = [l for l in part.splitlines() if l.startswith("- ")]
         blocked = sum(l.startswith("- blocked:") for l in lines)
         print("\n".join(lines))
+        print(sandbox())
         print("machine check (from earlier today; --again to measure again): %s"
               % ("%d blocked" % blocked if blocked else "ok"))
         return 1 if blocked else 0
@@ -213,6 +227,7 @@ def main(argv):
     lines, blocked = measure(book, pw)
     bf.write_text(path, "# This machine and its limits\n\n%s\n%s\n\n%s" % (head, "\n".join(lines), told))
     print("\n".join(lines))
+    print(sandbox())
     where = os.path.relpath(path, ROOT) if path.startswith(ROOT + os.sep) else path
     print("machine check: %s, written to %s" % ("%d blocked" % blocked if blocked else "ok", where))
     return 1 if blocked else 0

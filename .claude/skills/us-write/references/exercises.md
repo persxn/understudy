@@ -19,6 +19,10 @@
 **How a chapter project is set, by kind.**
 - *Language*: a small complete program for a stated problem, with sample input and the expected output, so the reader can check it runs right.
 - *Tool*: a job on a real set-up, ending in a state the reader can show (`git log --oneline --graph`, `docker ps`, a page that loads), plus one deliberate breakage to recover from.
+
+**Break it, then fix it** (the deliberate breakage, and any lab of this kind): say what the set-up should do and let the reader see it work; break it, or have them break it, in a copy they own and can throw away, never on anything real; they find the cause themselves; they repair it and show it working again; then one question on how it would have been noticed or prevented. Give three hints before the answer, each in its own `<details>`: where to look, what to compare, then the cause. The answer comes last.
+
+**Find it yourself** (when the brief asks for one; tag the task `look="where"`): the reader finds one operational fact in the tool's own help, documentation, logs or source, never in this book: a default, what a flag really does, the exact error for a wrong input, a limit, what a log line means. Pick one that would cost them an hour at work if they guessed it wrong. The answer says where it is found as well as what it is.
 - *Framework*: a feature added to the running project, with the request and response (or the screen) that proves it works and the test that pins it.
 - *System*: a trace or experiment on a new situation: fill a table, predict, then check by running where the machine allows; answer gives the full table.
 - *Skill*: the practice done on the reader's own material, then judged against the chapter's checklist; the answer is a model version with its reasons, since the reader's own work cannot be marked here.

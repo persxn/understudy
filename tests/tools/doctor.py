@@ -218,8 +218,32 @@ def init_makes_empty_machine_md():
     check(code == 0 and "Pro, two hours a day" in read(path) and "not measured yet" not in read(path), out)
 
 
+@test
+def sandbox_line_with_and_without():
+    """One line says whether the sandbox is on in the settings the autopilot's assistant will use."""
+    on = doctor("--again", env=dict(ENV, UNDERSTUDY_AUTOPILOT_WRITER=""))
+    lines = [l for l in on[1] if l.startswith("- sandbox:")]
+    check(len(lines) == 1 and lines[0].startswith("- sandbox: on (the command's --settings)"), on[1])
+    off = "claude -p {prompt} --settings '{\"sandbox\": {\"enabled\": false}}'"
+    out = "\n".join(doctor("--again", env=dict(ENV, UNDERSTUDY_AUTOPILOT_WRITER=off))[1])
+    check('- sandbox: off in the settings the assistant will use (the command\'s --settings): add "sandbox": '
+          '{"enabled": true, "allowUnsandboxedCommands": false} to .claude/settings.json' in out, out)
+    out = "\n".join(doctor(env=dict(ENV, UNDERSTUDY_AUTOPILOT_WRITER="codex exec {prompt}"))[1])
+    check("- sandbox: the autopilot's writer command (codex) is not Claude Code" in out and "--no-sandbox" in out, out)
+    check("sandbox" not in read(MACHINE), read(MACHINE))
+
+
+@test
+def sandbox_line_is_for_unattended_runs_only():
+    """The sandbox line stands under a heading saying it matters only for us_autopilot.py, never as blocked."""
+    out = doctor(env=dict(ENV, UNDERSTUDY_AUTOPILOT_WRITER=""))[1]
+    at = next(k for k, l in enumerate(out) if l.startswith("- sandbox:"))
+    check(out[at - 1] == "For unattended runs only (us_autopilot.py); nothing here blocks an ordinary session:", out)
+    check(not any(l.startswith("- blocked:") and "sandbox" in l for l in out), out)
+
+
 def main():
-    passed = failed = 0
+    passed = failed = skipped = 0
     for fn in TESTS:
         try:
             fn()
@@ -227,11 +251,12 @@ def main():
             passed += 1
         except Skip:
             print("skipped: no usable docker (%s)" % fn.__name__)
+            skipped += 1
         except Exception as exc:  # noqa: BLE001
             print("FAIL  %s: %s" % (fn.__name__, str(exc).replace("\n", " | ")[:400]))
             failed += 1
     shutil.rmtree(TMP, ignore_errors=True)
-    print("%d passed, %d failed" % (passed, failed))
+    print("%d passed, %d failed" % (passed, failed) + (", %d skipped" % skipped if skipped else ""))
     return 1 if failed else 0
 
 

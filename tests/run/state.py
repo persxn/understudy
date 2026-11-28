@@ -205,6 +205,12 @@ def with_docker():
          exists("container", "ustest-mine") and exists("volume", "ustest-vol-mine") and exists("image", "ustest-hi:1"))
 
 
+def tests_in(fn):
+    """How many tests a function holds: those not run when it is skipped."""
+    import inspect
+    return len(re.findall(r"\btest\(", inspect.getsource(fn)))
+
+
 def cleanup():
     sh("docker rm -f ustest-mine ustest-first ustest-p ustest-loop ustest-clash; docker network rm ustest-net; "
        "docker volume rm -f ustest-vol ustest-vol-mine; docker rmi -f ustest-hi:1 ustest-loop:1 ustest-built:1 "
@@ -213,8 +219,10 @@ def cleanup():
 
 def main():
     offline()
+    skipped = 0
     if shutil.which("docker") is None or sh("docker ps").returncode != 0 or shutil.which("gcc") is None:
-        print("skipped: no usable docker")
+        skipped = tests_in(with_docker)
+        print(f"skipped: no usable docker ({skipped} tests)")
     else:
         try:
             with_docker()
@@ -222,7 +230,7 @@ def main():
             cleanup()
     shutil.rmtree(TMP, ignore_errors=True)
     failed = RESULTS.count(False)
-    print(f"{len(RESULTS) - failed} passed, {failed} failed")
+    print(f"{len(RESULTS) - failed} passed, {failed} failed" + (f", {skipped} skipped" if skipped else ""))
     return 1 if failed else 0
 
 

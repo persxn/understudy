@@ -15,8 +15,27 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.parse
 
 from us_lib import ROOT, book_dir
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    """Serves the book folder, but never a path through a .git folder nor a file whose name starts with a dot."""
+
+    def hidden(self):
+        parts = [x for x in urllib.parse.unquote(urllib.parse.urlsplit(self.path).path).replace("\\", "/").split("/")
+                 if x]
+        return any(x.lower() == ".git" for x in parts) or bool(parts) and parts[-1].startswith(".")
+
+    def send_head(self):
+        if self.hidden():
+            self.send_error(404, "File not found")
+            return None
+        return super().send_head()
+
+    def log_message(self, *args):
+        pass
 
 
 def main():
@@ -33,8 +52,7 @@ def main():
     subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "us_index.py")], check=True)
     print(f"reader copied to {os.path.relpath(os.path.join(book, 'index.html'), ROOT)}")
     if "--serve" in sys.argv:
-        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=book)
-        http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
+        handler = functools.partial(Handler, directory=book)
         server = None
         for port in range(8765, 8775):                           # the next free port if 8765 is taken
             try:

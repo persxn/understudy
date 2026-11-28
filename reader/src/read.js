@@ -215,6 +215,11 @@ function renderMarkdown(md, sec, ids) {
 }
 
 /* ---- figures: an SVG is inlined in its own shadow tree, so its styles stay its own and it follows the page theme ---- */
+// a drawing's own dark colours are the old desk's; these follow the page's (custom properties reach into the shadow tree)
+const FIG_DARK = [['.bg,.plate', 'fill:var(--ground)'], ['.box,.note', 'fill:var(--paper);stroke:var(--ink)'], ['.mut', 'fill:var(--sunken);stroke:var(--ink)'], ['.band,.plateb', 'fill:var(--hover);stroke:var(--ink)'],
+  ['.hot', 'fill:var(--yellow);stroke:var(--ink)'], ['.deco,.ek', 'stroke:var(--ink)'], ['.hk,.tick,.ink', 'fill:var(--ink)'], ['.er', 'stroke:var(--red)'], ['.hr', 'fill:var(--red)'],
+  ['.eb,.ep,.hp', 'stroke:var(--blue)'], ['.hb,.dot', 'fill:var(--blue)'], ['.life', 'stroke:var(--muted)'], ['.soft', 'fill:var(--muted)']]
+  .map(([k, v]) => k.split(',').map(c => 'svg[data-theme="dark"] ' + c).join(',') + '{' + v + '}').join('');
 function mountFigure(host) {
   const put = text => {
     const svgEl = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
@@ -235,7 +240,8 @@ function mountFigure(host) {
     if (!svgEl.querySelector('title') && host.dataset.alt) { svgEl.setAttribute('role', 'img'); svgEl.setAttribute('aria-label', host.dataset.alt); }
     host.textContent = '';
     if (w) host.style.maxWidth = w + 'px';
-    (host.shadowRoot || host.attachShadow({ mode: 'open' })).replaceChildren(document.importNode(svgEl, true));
+    const dk = document.createElement('style'); dk.textContent = FIG_DARK;
+    (host.shadowRoot || host.attachShadow({ mode: 'open' })).replaceChildren(document.importNode(svgEl, true), dk);
     host.classList.add('ready');
   };
   const url = host.dataset.src;
@@ -294,7 +300,7 @@ function enlarge(fig) {
     const svgEl = host.shadowRoot.querySelector('svg'), vb = svgEl.viewBox.baseVal;
     el = document.createElement('span');
     el.className = 'fig-svg ready';
-    el.attachShadow({ mode: 'open' }).appendChild(svgEl.cloneNode(true));
+    el.attachShadow({ mode: 'open' }).append(...[...host.shadowRoot.children].map(n => n.cloneNode(true)));
     natural = (parseFloat(host.style.maxWidth) || vb.width || 640) * 2.5; ratio = vb.width ? vb.height / vb.width : 0.6; shown = host.clientWidth;
   } else return;
   const cap = fig.querySelector('figcaption');
@@ -341,7 +347,7 @@ articleEl.addEventListener('error', e => { // a picture that is not there: say s
    can show an answer the reader has not asked for. */
 articleEl.addEventListener('toggle', e => {
   const d = e.target;
-  if (!(d instanceof HTMLDetailsElement) || !d.classList.contains('card')) return;
+  if (!(d instanceof HTMLDetailsElement) || !d.classList.contains('card') || d.closest('.pbook')) return;
   const body = d.querySelector(':scope > .card-body');
   if (d.open) {
     const f = answerBodies.get(d);
@@ -390,7 +396,7 @@ function tocHTML(ch, sec) {
       return `<li class="${ok ? '' : 'planned'}"><a href="#${ok ? '' : 'map-'}${esc(s.id)}"${cur ? ' aria-current="page"' : ''}${ok ? '' : ' title="Planned, not written yet"'}>` +
         `<span class="no">${esc(s.num)}</span><span class="tt">${esc(s.title)}${ok ? '' : ' <span class="k">planned</span>'}</span>${ok && wasOpened(s) ? TICK + '<span class="sr-only">opened</span>' : ''}</a>${cur ? '<ol class="beats" id="toc-beats"></ol>' : ''}</li>`;
     }).join('')}</ol>` +
-    `<div class="toc-foot">${other(chs[ci - 1], 'Previous')}${other(chs[ci + 1], 'Next')}<button class="btn" type="button" id="print-btn">Print this chapter</button></div>`;
+    `<div class="toc-foot">${other(chs[ci - 1], 'Previous')}${other(chs[ci + 1], 'Next')}<button class="btn" type="button" id="print-btn">Print this chapter</button><button class="btn" type="button" id="print-book">Print the whole book</button></div>`;
 }
 function headHTML(sec, first) {
   const ch = sec.chapter, kind = sec.sort === 'story' ? 'Story' : sec.sort === 'practice' ? 'Practice' : 'Lesson';
@@ -511,7 +517,8 @@ function setDrawer(open, refocus) {
 tocBtn.addEventListener('click', () => setDrawer(document.body.dataset.toc !== 'open', false));
 $('#scrim').addEventListener('click', () => setDrawer(false, true));
 tocEl.addEventListener('click', e => {
-  if (e.target.closest('#print-btn')) { window.print(); return; }
+  const pb = e.target.closest('#print-btn, #print-book');
+  if (pb) { preparePrint(pb.id === 'print-book').then(() => window.print()); return; }
   if (e.target.closest('a') && document.body.dataset.toc === 'open') setDrawer(false, false);
 });
 tocEl.addEventListener('keydown', e => {
@@ -525,33 +532,97 @@ tocEl.addEventListener('keydown', e => {
 });
 addEventListener('resize', () => { if (document.body.dataset.toc === 'open' && innerWidth >= 1024) setDrawer(false, false); });
 
-/* ---- print: the whole current chapter, cleanly; answers stay hidden unless turned over ---- */
-let printing = false;
-function beforePrint() {
+/* ---- print: a book on paper. The chapter (Ctrl+P or its button) or the whole book (its button), each with a title page,
+   a contents page, every answer open and labelled, every long line of code broken with a mark rather than cut ---- */
+let printing = false, held = null, heldY = 0;
+const cssStr = t => '"' + String(t).replace(/[\\"]/g, '\\$&').replace(/\s+/g, ' ') + '"';
+function openCards(root) { // deepest first: an answer inside an answer is opened before its card is
+  for (const d of [...root.querySelectorAll('details.card')].reverse()) {
+    const f = answerBodies.get(d), body = d.querySelector(':scope > .card-body');
+    if (f) body.appendChild(f);
+    d.open = true; d.querySelector('.ch').textContent = 'answer, printed open';
+  }
+}
+let printCols = 0;
+function breakLines(root) { // hard-wrap code at the width of the printed box; a continued line starts with ↪
+  if (!printCols) { const c = document.createElement('canvas').getContext('2d'); c.font = '12.67px ' + getComputedStyle(html).getPropertyValue('--mono'); printCols = Math.floor(372 / (c.measureText('0').width * 0.75)); }
+  // a line breaks after the last space, comma, bracket, semicolon or operator in its final 24 columns; only a longer token is cut
+  const cuts = (line, max) => { const out = []; for (let s = 0, w = max; line.length - s > w; w = max - 2) {
+    let p = s + w; for (let q = p; q > p - 24 && q > s + 1; q--) if (/\s/.test(line[q - 1]) || (/[,([;+\-*\/%=<>&|!?:]/.test(line[q - 1]) && !/[+\-*\/%=<>&|!.]/.test(line[q] || ''))) { p = q; break; }
+    out.push(p); s = p; } return out; };
+  for (const pre of root.querySelectorAll('.code pre')) {
+    const code = pre.querySelector('code'), ln = pre.querySelector('.ln'), max = printCols - (ln ? 5 : 0), nums = [], at = [];
+    let base = 0;
+    code.textContent.split('\n').forEach((l, i) => { const c = cuts(l, max); nums.push(i + 1, ...c.map(() => '')); c.forEach(x => at.push(base + x)); base += l.length + 1; });
+    const w = document.createTreeWalker(code, NodeFilter.SHOW_TEXT), texts = [];
+    for (let t = w.nextNode(); t; t = w.nextNode()) texts.push(t);
+    let off = 0, k = 0;
+    for (const t of texts) {
+      const end = off + t.data.length, parts = [];
+      let from = 0;
+      for (; k < at.length && at[k] < end; k++) { parts.push(t.data.slice(from, at[k] - off) + '\n', Object.assign(document.createElement('span'), { className: 'cont', textContent: '↪ ' })); from = at[k] - off; }
+      if (parts.length) t.replaceWith(...parts, t.data.slice(from));
+      off = end;
+    }
+    if (ln) ln.textContent = nums.join('\n');
+    if (nums.length <= 24) pre.parentElement.classList.add('short');
+  }
+}
+function buildPrint(chs, docs) {
+  const book = R.ch.book, pb = document.createElement('div'), when = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  pb.className = 'print-only pbook';
+  pb.innerHTML = `<section class="p-title"><p class="k">${chs.length > 1 ? 'The whole book' : `Chapter ${esc(chs[0].n)}: ${esc(chs[0].title)}`}</p><h1>${esc(book.title)}</h1>` +
+    `${book.audience ? `<p>For ${esc(book.audience)}</p>` : ''}<p class="k">Printed ${esc(when)}</p></section>` +
+    `<nav class="p-toc"><h2>Contents</h2><ol>${chs.map(c => `<li><b>${esc(c.n)} ${esc(c.title)}</b><ol>${readable(c).map(s => `<li>${esc(s.num)} ${esc(s.title)}</li>`).join('')}</ol></li>`).join('')}</ol></nav>`;
+  let pages = `@page{@top-left{content:${cssStr(book.title)}}}`;
+  chs.forEach((ch, ci) => {
+    const doc = docs[ci], wrap = document.createElement('div');
+    wrap.className = 'p-ch'; wrap.style.page = 'c' + ci;
+    pages += `@page c${ci}{@top-right{content:${cssStr(ch.n + ' · ' + ch.title)}}}`;
+    readable(ch).forEach((s, i) => {
+      const d = document.createElement('div');
+      d.className = 'prose';
+      d.innerHTML = headHTML(s, i === 0);
+      const md = doc && doc.parts.get(s.num);
+      if (i === 0 && doc && doc.preface) d.appendChild(renderMarkdown(doc.preface, s, false));
+      if (md !== undefined) d.appendChild(renderMarkdown(md, s, false));
+      wrap.appendChild(d);
+    });
+    pb.appendChild(wrap);
+  });
+  openCards(pb);
+  for (const m of pb.querySelectorAll('.sec-meta')) m.replaceWith(...(m.children[2] && m.children[2].textContent === 'Practice' ? [Object.assign(document.createElement('p'), { className: 'p-kind', textContent: 'Practice' })] : []));
+  for (const a of pb.querySelectorAll('a.ext')) if (a.textContent.trim() !== a.getAttribute('href')) a.insertAdjacentHTML('beforeend', `<span class="url"> (${esc(a.getAttribute('href'))})</span>`);
+  for (const q of pb.querySelectorAll('.prose > details.card')) q.insertAdjacentHTML('beforebegin', '<div class="lines" aria-hidden="true"></div>');
+  breakLines(pb);
+  const st = document.createElement('style'); st.id = 'print-pages'; st.textContent = pages + '@page front{@top-left{content:none}@top-right{content:none}}';
+  document.head.appendChild(st);
+  held = [...articleEl.childNodes]; heldY = scrollY;
+  articleEl.replaceChildren(pb);
+  $$('.fig-svg:not(.ready)', pb).forEach(mountFigure);
+  themeFigures('light');
+}
+/** The print button: every chapter and every drawing fetched first, so nothing is missing from the paper. */
+async function preparePrint(whole) {
+  if (printing || S.mode !== 'read' || !R.sec) return;
+  const chs = whole ? S.book.chapters.filter(c => c.book === R.ch.book && c.readable) : [R.ch];
+  const docs = await Promise.all(chs.map(c => loadChapter(c).catch(() => null)));
+  if (printing) return;
+  printing = true;
+  buildPrint(chs, docs);
+  await Promise.all($$('.fig-svg:not(.ready)', articleEl).map(h => fetch(h.dataset.src).then(r => r.ok ? r.text() : '').then(t => { if (t) { figSources.set(h.dataset.src, t); mountFigure(h); } }).catch(() => {})));
+  themeFigures('light');
+}
+function beforePrint() { // Ctrl+P: the chapter, with what is already here
   if (printing || S.mode !== 'read' || !R.sec || !R.doc) return;
   printing = true;
-  const prose = $('.prose', articleEl), list = readable(R.ch), at = list.indexOf(R.sec);
-  const page = (s, i) => {
-    const d = document.createElement('div');
-    d.className = 'prose print-only';
-    d.innerHTML = headHTML(s, i === 0);
-    const md = R.doc.parts.get(s.num);
-    if (i === 0 && R.doc.preface) d.appendChild(renderMarkdown(R.doc.preface, s, false));
-    if (md !== undefined) d.appendChild(renderMarkdown(md, s, false));
-    return d;
-  };
-  const head = $('.sec-head', articleEl);
-  list.forEach((s, i) => { if (i < at) head.before(page(s, i)); });
-  const after = document.createDocumentFragment();
-  list.forEach((s, i) => { if (i > at) after.appendChild(page(s, i)); });
-  prose.after(after);
-  $$('.fig-svg:not(.ready)', articleEl).forEach(mountFigure);
-  themeFigures('light');
+  buildPrint([R.ch], [R.doc]);
 }
 function afterPrint() {
   if (!printing) return;
   printing = false;
-  $$('.print-only', articleEl).forEach(el => el.remove());
+  if (held) { articleEl.replaceChildren(...held); held = null; scrollTo(0, heldY); }
+  const st = $('#print-pages'); if (st) st.remove();
   themeFigures(document.documentElement.dataset.theme);
 }
 addEventListener('beforeprint', beforePrint);

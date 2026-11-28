@@ -24,4 +24,5 @@ followed by "add stages the file, commit saves it". Better: the same session wit
 - *Commands with no picture of what they change*: a cheat sheet in paragraphs. Every changing command is followed by a look at the state and one sentence placing the change in the picture.
 - *Flag catalogues*: teach the three options this job needs; say where the rest are (`git log --help`).
 - *Happy path only*: show the real error message and the way out; a tool is learned when it refuses.
+- *The page is not their terminal*: sessions here run without a person at the keyboard, so the shell's own lines to a person are missing (`[1] 4312` after `&`, `[1]+  Terminated`, an alias, a "did you mean" hint). Where the reader typing it will see one, say so in a line. Never point at a marker or an `exit=` annotation: the reader cannot see them; say "the status was 2".
 - *State that does not carry over*: the sessions are one story (`rules/book-standard.md`, "Terminal sessions"); never make again what an earlier chapter made.

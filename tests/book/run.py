@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRIPTS = os.path.join(ROOT, "scripts")
 FIXTURE = os.path.join(HERE, "fixture")
-REAL = os.environ.get("JOJO_CHAPTERS", "")   # optional: a real book
+REAL = os.environ.get("JOJO_CHAPTERS", "/nonexistent/book/chapters")   # optional: a real book
 sys.path.insert(0, SCRIPTS)
 import us_bookfmt as bf  # noqa: E402
 
@@ -643,7 +643,7 @@ def parser_markers_and_fences():
 
 @test
 def real_book():
-    if not REAL or not os.path.isdir(REAL):
+    if not os.path.isdir(REAL):
         print("skip  real_book: set JOJO_CHAPTERS to the chapters folder of a real book (the owner's C book) to run it")
         return
     book = os.path.join(TMP, "jojoway")
@@ -674,10 +674,13 @@ REPORT = []
 
 def main():
     """Run every test; print one line each and a total."""
-    passed = failed = 0
+    passed = failed = skipped = 0
     for fn in TESTS:
         try:
             fn()
+            if fn.__name__ == "real_book" and not os.path.isdir(REAL):   # it said "skip": not run, not passed
+                skipped += 1
+                continue
             print("pass  " + fn.__name__)
             passed += 1
         except Exception as exc:  # noqa: BLE001
@@ -689,7 +692,7 @@ def main():
             if "jojoway" in cmd:
                 print("%6.2fs  %s" % (secs, cmd))
     shutil.rmtree(TMP, ignore_errors=True)
-    print("%d passed, %d failed" % (passed, failed))
+    print("%d passed, %d failed" % (passed, failed) + (", %d skipped" % skipped if skipped else ""))
     return 1 if failed else 0
 
 

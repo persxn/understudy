@@ -6,7 +6,9 @@ cases (skipped where `docker ps` does not work). Prints one line per test and "N
     python3 tests/run/term.py
 """
 import argparse
+import inspect
 import os
+import re
 import pwd
 import shutil
 import subprocess
@@ -17,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRIPT = os.path.join(ROOT, "scripts", "us_run.py")
 RESULTS = []
+SKIPPED = []   # tests not run for want of Docker or another tool
 TMP = tempfile.mkdtemp(prefix="us-term-tests-")
 os.chmod(TMP, 0o755)
 os.environ["TMPDIR"] = tempfile.tempdir = TMP
@@ -174,7 +177,8 @@ def docker():
     except (OSError, subprocess.TimeoutExpired):
         usable = False
     if not usable or not shutil.which("gcc"):
-        print("skipped: no usable docker")
+        SKIPPED.append(len(re.findall(r"\btest\(", inspect.getsource(docker))))
+        print(f"skipped: no usable docker ({SKIPPED[-1]} tests)")
         return
     src = os.path.join(TMP, "img")
     os.makedirs(src)
@@ -217,8 +221,8 @@ def main():
         docker()
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
-    passed = sum(RESULTS)
-    print(f"{passed} passed, {len(RESULTS) - passed} failed")
+    passed, skipped = sum(RESULTS), sum(SKIPPED)
+    print(f"{passed} passed, {len(RESULTS) - passed} failed" + (f", {skipped} skipped" if skipped else ""))
     return 1 if len(RESULTS) > passed else 0
 
 
