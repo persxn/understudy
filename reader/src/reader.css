@@ -941,7 +941,10 @@ details.card > summary:focus-visible { outline-offset: 3px; }
   .prose :is(th, td) code { white-space: normal; overflow-wrap: break-word; }   /* a column is never narrower than its longest word */
   .prose > :is(.code, .tablewrap, figure) { margin-left: 0; margin-right: 0; max-width: 100%; }   /* the phone's bleed matches the page width too */
   .prose > figure.fig { margin-left: auto; margin-right: auto; }
-  .fig-svg, .fig img { max-height: 200mm; width: auto; border: 0; }
+  .fig img { max-height: 200mm; width: auto; border: 0; }
+  /* a drawing lives in a shadow tree and takes its height from its width, so a height cap on its box would only let it spill
+     over the text below; its width is capped instead, at what keeps it 200 mm tall at most */
+  .fig-svg, .fig-svg.ready { width: 100%; max-width: min(100%, var(--fig-w, 100%), calc(200mm * var(--fig-ar, 100))) !important; margin: 0 auto; border: 0; }
   .prose h2.beat-remember + ul { border: 0.5pt solid #999; box-shadow: none; }
   details.card, details.card[open] { box-shadow: none; border: 0; break-inside: auto; margin: 0.4em 0 1em; }
   details.card > summary { min-height: 0; padding: 0; font: italic 700 10.5pt var(--serif); }

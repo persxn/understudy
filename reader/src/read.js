@@ -239,7 +239,10 @@ function mountFigure(host) {
     svgEl.style.cssText = 'display:block;width:100%;height:auto';
     if (!svgEl.querySelector('title') && host.dataset.alt) { svgEl.setAttribute('role', 'img'); svgEl.setAttribute('aria-label', host.dataset.alt); }
     host.textContent = '';
-    if (w) host.style.maxWidth = w + 'px';
+    if (w) { host.style.maxWidth = w + 'px'; host.style.setProperty('--fig-w', w + 'px'); }
+    // on paper a tall drawing is narrowed until it fits the page height; the ratio lets the print styles do that
+    const vb = svgEl.viewBox.baseVal;
+    if (vb && vb.width && vb.height) host.style.setProperty('--fig-ar', String(vb.width / vb.height));
     const dk = document.createElement('style'); dk.textContent = FIG_DARK;
     (host.shadowRoot || host.attachShadow({ mode: 'open' })).replaceChildren(document.importNode(svgEl, true), dk);
     host.classList.add('ready');
@@ -600,6 +603,7 @@ function buildPrint(chs, docs) {
   held = [...articleEl.childNodes]; heldY = scrollY;
   articleEl.replaceChildren(pb);
   $$('.fig-svg:not(.ready)', pb).forEach(mountFigure);
+  for (const im of pb.querySelectorAll('img')) im.loading = 'eager'; // a lazy picture far down the book would print blank
   themeFigures('light');
 }
 /** The print button: every chapter and every drawing fetched first, so nothing is missing from the paper. */
@@ -611,6 +615,7 @@ async function preparePrint(whole) {
   printing = true;
   buildPrint(chs, docs);
   await Promise.all($$('.fig-svg:not(.ready)', articleEl).map(h => fetch(h.dataset.src).then(r => r.ok ? r.text() : '').then(t => { if (t) { figSources.set(h.dataset.src, t); mountFigure(h); } }).catch(() => {})));
+  await Promise.all($$('img', articleEl).map(im => im.complete ? 0 : new Promise(ok => { im.onload = im.onerror = ok; })));
   themeFigures('light');
 }
 function beforePrint() { // Ctrl+P: the chapter, with what is already here

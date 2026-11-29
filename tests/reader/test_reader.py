@@ -1238,7 +1238,24 @@ def t_print(browser, base, shelf):
     assert after == {'n': before, 'extra': 0, 'fig': 'dark'}, after
     assert page.locator('#print-btn').count() == 1
     page.context.close()
-    return f'4 sections on paper, {len(pdf) // 1024} KB PDF'
+    # a drawing taller than the page is narrowed to fit it, never left to spill over the text below (both buttons)
+    tall = ('<svg xmlns="http://www.w3.org/2000/svg" width="460" height="1500" viewBox="0 0 460 1500">'
+            '<rect class="plate" width="460" height="1500" fill="#E5EAF0"/></svg>')
+    for btn in ('#print-btn', '#print-book'):
+        page = new_page(browser, base, 'first-steps-c-1-2')
+        page.route('**/*.svg', lambda r: r.fulfill(status=200, content_type='image/svg+xml', body=tall))
+        page.reload()
+        reading(page, 'first-steps-c-1-2')
+        page.wait_for_selector('.fig-svg.ready')
+        page.evaluate('window.print = () => { window.__printed = true; }')
+        page.click(btn)
+        page.wait_for_function('window.__printed === true')
+        page.emulate_media(media='print')
+        g = page.evaluate("""() => [...document.querySelectorAll('.pbook .fig-svg.ready')].map(h => { const b = h.getBoundingClientRect(), s = h.shadowRoot.querySelector('svg').getBoundingClientRect();
+            return { box: b.height, svg: s.height, w: s.width, mm: s.height / 96 * 25.4 }; })""")
+        assert g and all(abs(f['box'] - f['svg']) < 1.5 and f['mm'] <= 200.5 and abs(f['w'] / f['svg'] - 460 / 1500) < 0.01 for f in g), f'{btn}: a tall drawing on paper {g}'
+        page.context.close()
+    return f'4 sections on paper, {len(pdf) // 1024} KB PDF; a tall drawing fits the page'
 
 
 # ---------------------------------------------------------------- 18. offline
