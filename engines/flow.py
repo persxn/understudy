@@ -179,7 +179,7 @@ def jobs_left_out(book):
     if not have:
         return ""
     lines = "".join(f"\n      - {have[str(j)]['task']}: {why}" for j, why in left.items() if str(j) in have)
-    return f"\nTELL  the user: the book practises {len(have) - lines.count(chr(10))} of the {len(have)} tasks of the job" + (". It leaves out:" + lines + "\n      Ask whether one of these matters to them." if lines else ".")
+    return f"\nTELL  the user: the book is planned to practise {len(have) - lines.count(chr(10))} of the {len(have)} tasks that its own research listed. The real job has more" + (". It leaves out:" + lines + "\n      Ask whether one of these matters to them." if lines else ".")
 
 
 def marks(block):
@@ -262,7 +262,7 @@ def proven(book):
     rows = [f"{'partly' if a == 'partly' else 'not practised'}: {have[j]['task']} ({why})" for j, (a, why) in best.items() if a != "yes"]
     rows += [f"not yet written: {have[j]['task']} (chapter {title})" for j, title in later.items() if j not in best]
     rows += [f"left out: {have[str(j)]['task']} ({why})" for j, why in (book.meta.get("left_out") or {}).items() if str(j) in have]
-    return (f"\nTELL  the user: the reader does {len(yes)} of the {len(have)} tasks of the job" + (f", {paper} of them only on paper or on a printed sample" if paper else "") + "."
+    return (f"\nTELL  the user: the reader does {len(yes)} of the {len(have)} tasks that the research listed; the real job has more" + (f", {paper} of them only on paper or on a printed sample" if paper else "") + "."
             + "".join("\n      - " + r for r in rows) + "\n      Never call this 'job-ready', and promise no job, promotion or exam.")
 
 

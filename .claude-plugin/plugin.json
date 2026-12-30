@@ -1,6 +1,6 @@
 {
   "name": "understudy",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Writes computer science books that start from nothing and end with the reader doing the real thing. Scripts check every section before the next one starts.",
   "author": { "name": "persxn" },
   "homepage": "https://github.com/persxn/understudy",

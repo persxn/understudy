@@ -119,7 +119,7 @@ Drag a value and the curve answers. Each graph sets a goal that you reach only b
 
 What Understudy also asks of every new book:
 
-- **The tasks of the job.** Research lists what people are paid to do with the subject. Each task is practised in a chapter, or you see it on the list of what is left out *before* you approve the plan.
+- **The tasks of the job.** Research lists what people are paid to do with the subject. Each task it finds gets a chapter, or you see it on the list of what is left out *before* you approve the plan. The list itself has gaps: see [what we measured](docs/results.md).
 - **The hard spots.** Topics that confuse beginners get their own part. Lack of space is not a reason to drop one.
 - **Why things exist:** what people did before, what it replaced, where it is the wrong choice.
 
