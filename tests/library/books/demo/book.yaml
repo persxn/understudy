@@ -1,0 +1,9 @@
+title: Engine Demo
+subtitle: A small book that uses every engine once.
+approved: true
+thread: A checked page for every engine.
+chapters:
+  - {id: 01-one, title: Every engine on one page, needs: [], can: [see each figure kind, step through a player]}
+  - {id: 02-two, title: A second road, needs: [], can: [skip this]}
+  - {id: 03-three, title: Needs the first, needs: [01-one], can: [see what is required]}
+  - {id: 04-four, title: Needs both, needs: [02-two, 03-three], can: [see a longer path]}

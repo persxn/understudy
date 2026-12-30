@@ -1,0 +1,14 @@
+__pycache__/
+.venv
+.passed.json
+.session
+.breaks.pdf
+.pytest_cache/
+tests/library/index.html
+tests/library/books/demo/*.pdf
+tests/library/books/demo/index.html
+tests/library/books/demo/print/
+.brief.txt
+costs.jsonl
+reader/
+understudy-progress*.json

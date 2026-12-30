@@ -1,0 +1,7 @@
+#!/bin/sh
+# Finds a Python that has the few libraries needed: this folder's own, then the one 'us setup' made, then the system's.
+d=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+own="${XDG_DATA_HOME:-$HOME/.local/share}/understudy/venv/bin/python"
+if [ -x "$d/.venv/bin/python" ]; then p="$d/.venv/bin/python"; elif [ -x "$own" ]; then p="$own"; else p=python3; fi
+command -v "$p" >/dev/null 2>&1 || { echo "error: Understudy needs Python 3.10 or newer. Install it from python.org or your system's packages." >&2; exit 1; }
+exec "$p" "$d/engines/us.py" "$@"

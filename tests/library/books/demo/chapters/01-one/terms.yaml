@@ -1,0 +1,3 @@
+slope: {name: slope, words: [slope], tex: [w], kind: key}
+loss: {name: squared error, words: [squared error], tex: [E], kind: support}
+and-rule: {name: AND, words: [], kind: support}

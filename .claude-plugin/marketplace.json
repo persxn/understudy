@@ -1,0 +1,8 @@
+{
+  "name": "understudy",
+  "description": "Understudy: books that teach computer science from the basics to mastery",
+  "owner": { "name": "persxn" },
+  "plugins": [
+    { "name": "understudy", "source": "./", "description": "Writes, checks and publishes computer science study books" }
+  ]
+}
